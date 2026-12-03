@@ -14,7 +14,7 @@ const SPOTS = [
   { label: "カウンター", href: "/counter", left: 60, top: 28, width: 38, height: 38 },
   { label: "テーブル", href: "/desk", left: 27, top: 60, width: 42, height: 20 },
   { label: "本棚", href: "/library", left: 49, top: 22, width: 11, height: 28 },
-  { label: "奥の部屋", href: "/back-room", left: 36, top: 19, width: 12, height: 32 },
+  { label: "奥の部屋", href: "/atelier", left: 36, top: 19, width: 12, height: 32 }, // 奥は彩花のアトリエ
   { label: "看板", href: "/about", left: 0, top: 54, width: 18, height: 40 },
 ];
 
