@@ -70,6 +70,16 @@ function SculptureCard({ sculpture, onOpen }: { sculpture: Sculpture; onOpen: ()
 // =====================================================================
 // ゴミ箱タンク
 // =====================================================================
+// 溜まり具合を数字ではなく、ひとことで伝える
+function tankWords(count: number, capacity: number): string {
+  if (count <= 0) return "タンクの中は空っぽだ。";
+  const ratio = count / capacity;
+  if (ratio < 0.35) return "少しだけ、ゴミがたまっている。";
+  if (ratio < 0.6) return "ゴミがそこそこたまっている。";
+  if (ratio < 0.8) return "いろんなゴミが入っている。";
+  return "ゴミがあふれだしそうだ。";
+}
+
 function Tank({ tank, fusing }: { tank: TankState | null; fusing: boolean }) {
   if (!tank) return null;
   const slots = Array.from({ length: tank.capacity }, (_, i) => tank.colors[i] ?? null);
@@ -86,10 +96,7 @@ function Tank({ tank, fusing }: { tank: TankState | null; fusing: boolean }) {
       </div>
       <div className={styles.tankText}>
         <strong>ゴミ箱タンク</strong>
-        <span>
-          {tank.count} / {tank.capacity}
-        </span>
-        <small>{fusing ? "彼女が何か作りはじめた…" : "いっぱいになったら、彼女が何かに変えるらしい"}</small>
+        <span>{fusing ? "あふれた欠片を、彼女がどこかへ運んでいった…" : tankWords(tank.count, tank.capacity)}</span>
       </div>
     </div>
   );
