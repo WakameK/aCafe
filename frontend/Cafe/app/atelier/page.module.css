@@ -1,39 +1,417 @@
-.actions {
+/* ===== 全体 ===== */
+.atelier {
   display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin: 1rem 0 1.5rem;
+  flex-direction: column;
+  gap: 1.25rem;
 }
 
-.actions a {
+.voice {
+  margin: 0;
   color: #3e2723;
-  text-decoration: none;
   font-weight: 600;
+  line-height: 1.7;
 }
 
-.heading {
-  margin: 1.5rem 0 1rem;
+/* ===== タブと「聴かせる」 ===== */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tabs button {
+  border: 1px solid #c5a572;
+  background: transparent;
+  color: #3e2723;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.tabs button small {
+  margin-left: 0.25rem;
+  font-size: 0.75em;
+  opacity: 0.75;
+}
+
+.tabs button[aria-selected="true"] {
+  background: #3e2723;
+  border-color: #3e2723;
+  color: #f5f1de;
+}
+
+.listenButton {
+  border: none;
+  background: #6d4c41;
+  color: #f5f1de;
+  padding: 0.55rem 1.1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.listenButton:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* ===== ゴミ箱タンク ===== */
+.tank {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #ece5cf;
   color: #3e2723;
 }
 
-.atelierImages {
-  list-style: none;
-  padding: 0;
+.tankGlass {
   display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
+  flex-direction: column-reverse; /* 下から溜まっていく */
+  gap: 3px;
+  width: 34px;
+  padding: 4px;
+  border: 2px solid rgba(62, 39, 35, 0.45);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  background: rgba(255, 255, 255, 0.35);
 }
 
-.atelierImages li {
-  width: 200px;
-  height: 200px;
-  overflow: hidden;
-  border-radius: 8px;
-  border: 1px solid #ccc;
+.tankShard,
+.tankEmpty {
+  display: block;
+  height: 8px;
+  border-radius: 2px;
 }
 
-.atelierImages img {
+.tankShard {
+  clip-path: polygon(0 30%, 30% 0, 100% 20%, 85% 100%, 10% 90%);
+  animation: drop 0.6s ease-out;
+}
+
+.tankEmpty {
+  background: transparent;
+}
+
+@keyframes drop {
+  from {
+    transform: translateY(-24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.tankText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.tankText small {
+  opacity: 0.75;
+}
+
+/* ===== 展示の壁 ===== */
+.wall {
+  border-radius: 12px;
+  padding: 2rem 1.5rem;
+  background:
+    radial-gradient(ellipse at top, rgba(255, 236, 200, 0.08), transparent 60%),
+    #1d1915;
+  min-height: 260px;
+}
+
+.empty {
+  margin: 3rem auto;
+  max-width: 28rem;
+  text-align: center;
+  color: #cbbfa8;
+  line-height: 1.8;
+}
+
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 2rem 1.5rem;
+}
+
+.card {
+  margin: 0;
+}
+
+.cardButton {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.niche {
+  aspect-ratio: 1;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  /* 上からスポットライトが当たっているように */
+  background: radial-gradient(ellipse 60% 70% at 50% 15%, rgba(255, 240, 210, 0.18), transparent 70%), #15120f;
+  box-shadow: inset 0 -18px 30px rgba(0, 0, 0, 0.5);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.cardButton:hover .niche,
+.cardButton:focus-visible .niche {
+  transform: translateY(-3px);
+  box-shadow: inset 0 -18px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px #c5a572;
+}
+
+.niche img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+}
+
+.nicheEmpty {
+  color: #6b5f52;
+}
+
+.plaque {
+  margin-top: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.plaqueTitle {
+  display: inline-block;
+  padding: 0.2rem 0.7rem;
+  background: #c5a572;
+  color: #2a1d17;
+  font-size: 0.85rem;
+  border-radius: 2px;
+}
+
+.plaqueAlias {
+  color: #cbbfa8;
+  font-size: 0.75rem;
+}
+
+.badgeFused,
+.badgeMine {
+  font-size: 0.7rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+}
+
+.badgeFused {
+  color: #f2d48a;
+  border: 1px solid #f2d48a;
+}
+
+.badgeMine {
+  color: #a9d3c2;
+  border: 1px solid #a9d3c2;
+}
+
+/* ===== 1作品を眺める ===== */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(10, 8, 6, 0.8);
+}
+
+.detail {
+  position: relative;
+  width: min(980px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  border-radius: 12px;
+  background: #1d1915;
+  color: #f0e6d4;
+}
+
+.close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
+  z-index: 1;
+  border: none;
+  background: none;
+  color: #f0e6d4;
+  font-size: 1.8rem;
+  cursor: pointer;
+}
+
+.stage {
+  position: relative;
+  height: min(70vh, 560px);
+}
+
+.stageLoading {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #8f8270;
+}
+
+.stageHint {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: 0.75rem;
+  color: #8f8270;
+  pointer-events: none;
+}
+
+.info {
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.detailTitle {
+  margin: 0;
+  font-size: 1.4rem;
+  color: #f2d48a;
+}
+
+.meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #cbbfa8;
+}
+
+.emotions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+}
+
+.emotions span {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.note {
+  margin: 0.4rem 0;
+  padding-left: 0.8rem;
+  border-left: 2px solid #c5a572;
+  color: #e6dcc8;
+  line-height: 1.7;
+}
+
+.ownerArea {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.renameForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.renameForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: #cbbfa8;
+}
+
+.renameForm input {
+  padding: 0.45rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid #4a4038;
+  background: #15120f;
+  color: #f0e6d4;
+  font: inherit;
+}
+
+.renameForm button,
+.ownerActions button {
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  border: 1px solid #c5a572;
+  background: transparent;
+  color: #f0e6d4;
+  cursor: pointer;
+  font: inherit;
+}
+
+.renameForm button {
+  align-self: flex-start;
+}
+
+.ownerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ownerActions .breakButton {
+  border-color: #b5483b;
+  color: #ffb4a8;
+}
+
+.confirm {
+  padding: 0.9rem;
+  border-radius: 8px;
+  background: rgba(181, 72, 59, 0.12);
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
+
+.confirm p {
+  margin: 0 0 0.6rem;
+}
+
+.burnOption {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.7rem;
+}
+
+@media (max-width: 720px) {
+  .detail {
+    grid-template-columns: 1fr;
+  }
+
+  .stage {
+    height: 55vh;
+  }
 }
