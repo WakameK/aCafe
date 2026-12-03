@@ -5,4 +5,5 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/desk/", include("desk.urls")),
     path("api/sosuke/", include("sosuke.urls")),
+    path("api/atelier/", include("ayaka.api_urls")),
 ]
