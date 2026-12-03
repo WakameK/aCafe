@@ -192,8 +192,13 @@ def listen(request):
     for src in sources:
         if atelier.count_new_messages(viewer, src) < atelier.MANUAL_MIN_MESSAGES:
             continue
-        s = atelier.listen_and_craft(viewer, src, min_messages=atelier.MANUAL_MIN_MESSAGES)
+        try:
+            s = atelier.listen_and_craft(
+                viewer, src, min_messages=atelier.MANUAL_MIN_MESSAGES, raise_errors=True
+            )
+        except atelier.CraftError as e:
+            return JsonResponse({"error": "ayaka could not make anything this time", "reason": str(e)}, status=502)
         if s is None:
-            return JsonResponse({"error": "ayaka could not make anything this time"}, status=502)
+            return JsonResponse({"error": "not enough new words yet", "needed": atelier.MANUAL_MIN_MESSAGES}, status=409)
         return JsonResponse(sculpture_to_dict(s, viewer), status=201)
     return JsonResponse({"error": "not enough new words yet", "needed": atelier.MANUAL_MIN_MESSAGES}, status=409)

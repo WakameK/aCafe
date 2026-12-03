@@ -7,11 +7,14 @@
 
 形そのものはフロント(three.js)が params と seed から組み立てる。ここでは数値しか作らない。
 """
+import logging
 import os
 import random
 import threading
 from collections import Counter
 
+import requests
+from django.conf import settings
 from django.db import close_old_connections, transaction
 
 from desk.ai_manager import OllamaClient
@@ -25,6 +28,7 @@ from .models import Fragment, ListeningMark, Sculpture
 # ---------------------------------------------------------------------
 TANK_CAPACITY = int(os.environ.get("ATELIER_TANK_CAPACITY", "7"))      # ゴミ箱タンクの容量
 LISTEN_THRESHOLD = int(os.environ.get("ATELIER_LISTEN_THRESHOLD", "12"))  # 何回発言したら作品を作るか
+LLM_TIMEOUT = int(os.environ.get("ATELIER_LLM_TIMEOUT", "180"))  # CPUだけのOllamaは遅いので長めに待つ
 MANUAL_MIN_MESSAGES = 3      # 手動で作ってもらうときに最低限必要な発言数
 MAX_MESSAGES_FOR_LLM = 40    # 1作品の素材にする発言の上限
 TITLE_MAX = 40
@@ -59,6 +63,41 @@ FALLBACK_FUSED_TITLES = [
     "ひとつになった破片",
     "まだ温かい灰",
 ]
+
+
+logger = logging.getLogger(__name__)
+
+
+class CraftError(Exception):
+    """彩花が作品を作れなかった理由(画面やログに出す)。"""
+
+
+def _call_ollama_json(prompt, temperature):
+    """
+    Ollama にJSONで答えてもらう。失敗したら理由をつけて CraftError を投げる。
+    「つながらない」「モデルが無い」「遅すぎる」「JSONで返ってこない」を区別する。
+    """
+    host = settings.OLLAMA_HOST
+    model = settings.OLLAMA_MODEL
+    try:
+        data, raw = OllamaClient().chat_json(
+            [{"role": "user", "content": prompt}], temperature=temperature, timeout=LLM_TIMEOUT
+        )
+    except requests.exceptions.ConnectionError:
+        raise CraftError(f"Ollama({host})につながりません")
+    except requests.exceptions.Timeout:
+        raise CraftError(f"Ollamaの返事が{LLM_TIMEOUT}秒以内に来ませんでした")
+    except requests.exceptions.HTTPError as e:
+        status = e.response.status_code if e.response is not None else "?"
+        if status == 404:
+            raise CraftError(f"モデル「{model}」がOllamaに入っていません(ollama pull {model})")
+        raise CraftError(f"OllamaがHTTP {status}を返しました")
+    except Exception as e:  # 想定外のエラーも理由だけは残す
+        raise CraftError(f"Ollamaの呼び出しで失敗しました: {e.__class__.__name__}")
+    if not data:
+        logger.warning("ayaka: JSONとして読めない返事: %s", (raw or "")[:300])
+        raise CraftError("返事をJSONとして読めませんでした")
+    return data
 
 
 # =====================================================================
@@ -144,7 +183,7 @@ def count_new_messages(user, source):
 def ask_ayaka_for_feelings(texts):
     """
     発言をなんとなく聴いて、感情の値・抽象的なタイトル・ひとことメモを返す。
-    失敗したら None(作品は作らない。次の機会にもう一度聴く)。
+    失敗したら CraftError(作品は作らない。次の機会にもう一度聴く)。
     """
     joined = "\n".join(f"- {t}" for t in texts)
     prompt = f"""あなたは隠れ家の奥にアトリエを持つ造形作家の女性です。
@@ -169,23 +208,27 @@ def ask_ayaka_for_feelings(texts):
   "title": "...",
   "note": "..."
 }}"""
-    try:
-        data, _raw = OllamaClient().chat_json([{"role": "user", "content": prompt}], temperature=0.8)
-    except Exception:
-        return None
-    if not data or not _clean_text(data.get("title"), TITLE_MAX):
-        return None
+    data = _call_ollama_json(prompt, temperature=0.8)
+    if not _clean_text(data.get("title"), TITLE_MAX):
+        raise CraftError("返事にタイトルが入っていませんでした")
     return data
 
 
-def listen_and_craft(user, source, min_messages=1):
-    """本人の新しい発言から造形物を1つ作る。素材が足りない・LLMが失敗したら None。"""
+def listen_and_craft(user, source, min_messages=1, raise_errors=False):
+    """
+    本人の新しい発言から造形物を1つ作る。素材が足りない・LLMが失敗したら None。
+    raise_errors=True なら、LLMの失敗は CraftError のまま投げる(画面に理由を出すため)。
+    """
     texts, last_at = collect_new_messages(user, source)
     if len(texts) < min_messages:
         return None
 
-    data = ask_ayaka_for_feelings(texts)
-    if data is None:
+    try:
+        data = ask_ayaka_for_feelings(texts)
+    except CraftError as e:
+        logger.warning("ayaka: 作品を作れませんでした(user=%s, source=%s): %s", user.pk, source, e)
+        if raise_errors:
+            raise
         return None
 
     params = build_params(data.get("emotions"), data.get("arousal"), data.get("intensity"))
@@ -299,8 +342,9 @@ def ask_ayaka_for_fused_title(emotion_labels):
 短い制作メモ(60文字以内)をつけてください。JSONだけを出力すること。
 {{"title": "...", "note": "..."}}"""
     try:
-        data, _raw = OllamaClient().chat_json([{"role": "user", "content": prompt}], temperature=0.9)
-    except Exception:
+        data = _call_ollama_json(prompt, temperature=0.9)
+    except CraftError as e:
+        logger.warning("ayaka: 欠片の作品のタイトルは予備のものを使います: %s", e)
         data = {}
     title = _clean_text((data or {}).get("title"), TITLE_MAX) or random.choice(FALLBACK_FUSED_TITLES)
     note = _clean_text((data or {}).get("note"), NOTE_MAX) or "名前も知らない誰かたちの欠片から。"

@@ -59,7 +59,8 @@ export function getAnonId(): string {
 }
 
 export class AtelierApiError extends Error {
-  constructor(public status: number, message: string) {
+  // reason: サーバーが教えてくれた失敗の理由(例: 「Ollamaにつながりません」)
+  constructor(public status: number, message: string, public reason?: string) {
     super(message);
   }
 }
@@ -70,7 +71,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new AtelierApiError(res.status, data.error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new AtelierApiError(res.status, data.error ?? `HTTP ${res.status}`, data.reason);
   return data as T;
 }
 

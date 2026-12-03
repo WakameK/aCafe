@@ -342,7 +342,8 @@ export default function AtelierClient() {
       if (e instanceof AtelierApiError && e.status === 409) {
         setVoice("まだ聴かせてもらった話が少ないかな。マスターや誰かと、もう少し話してきてよ。");
       } else {
-        setVoice("ごめん、今は手が動かないみたい。また後でね。");
+        const reason = e instanceof AtelierApiError && e.reason ? `(${e.reason})` : "";
+        setVoice(`ごめん、今は手が動かないみたい。また後でね。${reason}`);
       }
     } finally {
       setListening(false);

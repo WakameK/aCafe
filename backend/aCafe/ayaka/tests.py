@@ -1,6 +1,8 @@
 import json
 from unittest import mock
 
+import requests
+
 from django.test import TestCase, override_settings
 
 from desk.models import Message, Room
@@ -98,6 +100,14 @@ class ListenTests(TestCase):
         self._say_to_master(3)
         self.assertIsNone(atelier.listen_and_craft(self.user, Sculpture.SOURCE_SOSUKE))
         self.assertFalse(ListeningMark.objects.exists())
+
+    def test_listen_api_reports_reason(self, client_cls):
+        client_cls.return_value.chat_json.side_effect = requests.exceptions.ConnectionError
+        self._say_to_master(3)
+        res = self.client.post("/api/atelier/listen/", json.dumps({"anon_id": "anon-a"}), content_type="application/json")
+        self.assertEqual(res.status_code, 502)
+        self.assertIn("つながりません", res.json()["reason"])
+        self.assertFalse(ListeningMark.objects.exists())  # 失敗したら、しおりは進めない
 
     def test_listen_api(self, client_cls):
         client_cls.return_value.chat_json.return_value = (FEELINGS, "")
