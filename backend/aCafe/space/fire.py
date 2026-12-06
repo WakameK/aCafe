@@ -14,6 +14,9 @@ EMBER_HEAT = 0.12
 # 誰もいなくて、これより弱くなったら「消えた」とみなす
 EXTINGUISH_HEAT = 0.02
 
+# エモート1回で火がどれだけ強くなるか(チャットが苦手な人も火を育てられるように)
+EMOTE_BOOST = 0.02
+
 
 def decayed_heat(room, now=None) -> float:
     """最後に記録してからの経過時間で弱めた、今の火の強さ"""
