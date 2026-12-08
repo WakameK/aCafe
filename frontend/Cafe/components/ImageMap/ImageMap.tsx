@@ -1,5 +1,5 @@
 import Image from "next/image";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import styles from "./ImageMap.module.css";
 
 export type MapSpot = {
@@ -28,6 +28,8 @@ type ImageMapProps = {
   dimOpacity?: number;
   // 明るい部分の縁のぼかし量(元画像のpx単位)
   edgeBlur?: number;
+  // 画像の上に重ねて置きたいもの(「戻る」ボタンなど)。位置は呼び出し側で absolute 指定する
+  children?: ReactNode;
 };
 
 // 画像を画面の端から端まで表示し、クリックできる場所以外を暗くする画像マップ
@@ -41,6 +43,7 @@ export default function ImageMap({
   ariaLabel,
   dimOpacity = 0.4,
   edgeBlur = 22,
+  children,
 }: ImageMapProps) {
   const blurId = `${id}-blur`;
   const maskId = `${id}-mask`;
@@ -93,6 +96,8 @@ export default function ImageMap({
           </a>
         ))}
       </svg>
+
+      {children}
     </section>
   );
 }

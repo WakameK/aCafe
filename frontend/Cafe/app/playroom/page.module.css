@@ -1,0 +1,39 @@
+/* 配置先: app/playroom/page.module.css */
+
+/* 画像の右下に置く「店内へ戻る」ボタン */
+.backButton {
+  position: absolute;
+  right: clamp(12px, 2vw, 28px);
+  bottom: clamp(12px, 2vw, 28px);
+  z-index: 1;
+  padding: 0.7em 1.4em;
+  border: 1px solid rgba(255, 217, 154, 0.55);
+  border-radius: 999px;
+  background: rgba(43, 29, 20, 0.85);
+  color: #ffe7bf;
+  font-size: clamp(0.85rem, 1.1vw, 1rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(2px);
+  transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.backButton:hover,
+.backButton:focus-visible {
+  background: rgba(82, 51, 27, 0.92);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 16px rgba(255, 196, 110, 0.35);
+  transform: translateY(-2px);
+  outline: none;
+}
+
+/* スマホでは画像が小さいので、ボタンも控えめにする */
+@media (max-width: 600px) {
+  .backButton {
+    right: 8px;
+    bottom: 8px;
+    padding: 0.45em 0.9em;
+    font-size: 0.72rem;
+  }
+}

@@ -1,7 +1,9 @@
 // 配置先: app/playroom/page.tsx
 // 店の奥の扉から入るプレイコーナー。画像の各場所をクリックするとページへ遷移する
 
+import Link from "next/link";
 import ImageMap, { type MapSpot } from "@/components/ImageMap/ImageMap";
+import styles from "./page.module.css";
 
 // プレイコーナー(public/images/cafe/playroom.jpg 1248x832)のクリック領域
 const SPOTS: MapSpot[] = [
@@ -44,6 +46,11 @@ export default function PlayroomPage() {
       height={832}
       spots={SPOTS}
       ariaLabel="プレイコーナー案内"
-    />
+    >
+      {/* 画像の右下に、店内(トップ)へ戻るボタンを置く */}
+      <Link href="/" className={styles.backButton}>
+        ← 店内へ戻る
+      </Link>
+    </ImageMap>
   );
 }
