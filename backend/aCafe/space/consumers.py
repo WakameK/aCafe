@@ -22,6 +22,9 @@ MAX_NAME_LENGTH = 16
 MAX_CHAT_LENGTH = 200
 CHAT_INTERVAL_SECONDS = 0.5  # 連続投稿の間隔(これより速い投稿は無視)
 
+ALLOWED_EMOTES = {"wave", "nod", "bow", "cheer"}
+EMOTE_INTERVAL_SECONDS = 1.0  # エモートの連打防止
+
 
 class SpaceConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
@@ -31,6 +34,7 @@ class SpaceConsumer(AsyncJsonWebsocketConsumer):
         self.player_id = uuid.uuid4().hex[:8]
         self.display_name = self._read_name()
         self.last_chat_at = 0.0
+        self.last_emote_at = 0.0
 
         await self.accept()
 
@@ -93,6 +97,8 @@ class SpaceConsumer(AsyncJsonWebsocketConsumer):
             await self._handle_move(content)
         elif message_type == "chat":
             await self._handle_chat(content)
+        elif message_type == "emote":
+            await self._handle_emote(content)
 
     # --- メッセージ処理 ---
 
@@ -128,6 +134,24 @@ class SpaceConsumer(AsyncJsonWebsocketConsumer):
         await self._broadcast(
             {"type": "chat", "id": self.player_id, "name": self.display_name, "text": text},
             include_self=True,
+        )
+        await self._broadcast({"type": "fire", **self._fire_payload(heat)}, include_self=True)
+
+    async def _handle_emote(self, content):
+        emote = str(content.get("emote", ""))
+        if emote not in ALLOWED_EMOTES:
+            return
+
+        now = time.monotonic()
+        if now - self.last_emote_at < EMOTE_INTERVAL_SECONDS:
+            return
+        self.last_emote_at = now
+
+        heat = await self._add_heat(fire.EMOTE_BOOST)
+
+        # エモートは本人の画面ではすでに再生済みなので、ほかの人にだけ送る
+        await self._broadcast(
+            {"type": "emote", "id": self.player_id, "name": self.display_name, "emote": emote}
         )
         await self._broadcast({"type": "fire", **self._fire_payload(heat)}, include_self=True)
 
