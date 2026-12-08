@@ -39,7 +39,7 @@ export default function ImageMap({
   height,
   spots,
   ariaLabel,
-  dimOpacity = 0.62,
+  dimOpacity = 0.4,
   edgeBlur = 22,
 }: ImageMapProps) {
   const blurId = `${id}-blur`;
@@ -48,7 +48,7 @@ export default function ImageMap({
   return (
     <section
       className={styles.map}
-      style={{ "--map-aspect": `${width} / ${height}` } as CSSProperties}
+      style={{ "--map-aspect": `${width} / ${height}`, "--map-ratio": width / height } as CSSProperties}
       aria-label={ariaLabel}
     >
       <Image src={src} alt={alt} fill preload sizes="100vw" className={styles.image} />

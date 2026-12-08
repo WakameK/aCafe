@@ -1,10 +1,16 @@
 .map {
   position: relative;
-  width: 100%;
-  /* 元画像と同じ比率で、画面の端から端まで表示(比率は ImageMap.tsx から渡す) */
+  /* 画面(ヘッダーを除いた高さ)に画像が全部収まる大きさにする。
+     横幅は「画面幅」と「収まる高さ × 縦横比」の小さい方。余った左右は背景色のまま */
+  width: min(100%, calc((100dvh - var(--header-height)) * var(--map-ratio, 1.5)));
+  margin: 0 auto;
+  /* 元画像と同じ比率(比率は ImageMap.tsx から渡す) */
   aspect-ratio: var(--map-aspect, 3 / 2);
   overflow: hidden;
   background: #30231b;
+
+  /* SiteHeader の高さ(上下 padding 12px×2 + ボタン 40px + 下線 1px) */
+  --header-height: 65px;
 }
 
 .image {
@@ -58,10 +64,10 @@
   opacity: 1;
 }
 
-@media (max-width: 700px) {
-  /* スマホでは少し縦長に切り抜いて大きく見せる(中央基準なのでSVGと位置はずれない) */
+@media (max-width: 600px) {
+  /* SiteHeader の高さ(スマホは上下 padding が 10px) */
   .map {
-    aspect-ratio: 1 / 1.12;
+    --header-height: 61px;
   }
 
   .spotLabel {
