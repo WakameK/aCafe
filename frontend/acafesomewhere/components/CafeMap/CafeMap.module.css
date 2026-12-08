@@ -1,0 +1,69 @@
+.cafeMap {
+  position: relative;
+  width: 100%;
+  /* 元画像 1536x1024 と同じ比率で、画面の端から端まで表示 */
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  background: #30231b;
+}
+
+.cafeImage {
+  object-fit: cover;
+  object-position: center;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.spotLink {
+  cursor: pointer;
+  outline: none;
+}
+
+.spot {
+  fill: rgba(255, 220, 170, 0);
+  stroke: rgba(255, 210, 150, 0);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  transition: fill 300ms ease, stroke 300ms ease;
+}
+
+.spotLink:hover .spot,
+.spotLink:focus-visible .spot {
+  fill: rgba(255, 220, 170, 0.1);
+  stroke: rgba(255, 210, 150, 0.65);
+}
+
+.spotLabel {
+  fill: #fff8ed;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  paint-order: stroke;
+  stroke: rgba(24, 18, 13, 0.85);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease;
+}
+
+.spotLink:hover .spotLabel,
+.spotLink:focus-visible .spotLabel {
+  opacity: 1;
+}
+
+@media (max-width: 700px) {
+  /* スマホでは少し縦長に切り抜いて大きく見せる(中央基準なのでSVGと位置はずれない) */
+  .cafeMap {
+    aspect-ratio: 1 / 1.12;
+  }
+
+  .spotLabel {
+    display: none;
+  }
+}
