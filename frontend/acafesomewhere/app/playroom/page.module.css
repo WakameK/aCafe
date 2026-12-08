@@ -1,0 +1,53 @@
+.corners {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  height: 100%;
+  padding: 1.4rem 1.2rem;
+  border: 1px solid #c5a572;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #3e2723;
+  text-decoration: none;
+  box-shadow: 0 4px 14px rgba(62, 39, 35, 0.12);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.card:hover,
+.card:focus-visible {
+  background: #fff3dc;
+  box-shadow: 0 8px 22px rgba(62, 39, 35, 0.2);
+  transform: translateY(-3px);
+  outline: none;
+}
+
+.cardTitle {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.cardText {
+  color: #5d4e37;
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.back {
+  margin: 2rem 0 0;
+}
+
+.back a {
+  color: #6d4c41;
+  font-weight: 600;
+  text-decoration: none;
+}

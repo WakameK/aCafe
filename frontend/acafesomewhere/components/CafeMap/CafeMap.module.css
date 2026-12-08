@@ -24,9 +24,10 @@
   outline: none;
 }
 
+/* ホバーしていなくても、どこが押せるか薄く分かるように細い縁を出しておく */
 .spot {
   fill: rgba(255, 220, 170, 0);
-  stroke: rgba(255, 210, 150, 0);
+  stroke: rgba(255, 210, 150, 0.18);
   stroke-width: 3;
   stroke-linejoin: round;
   transition: fill 300ms ease, stroke 300ms ease;
