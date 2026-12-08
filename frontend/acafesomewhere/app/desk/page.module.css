@@ -208,3 +208,35 @@
   border: 2px solid #ddd;
   border-radius: 6px;
 }
+
+/* 焚火への入口(page.tsx) */
+.bonfireLink {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 2rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid #d49a58;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #3e2723, #6d4c41);
+  color: #f5f1de;
+  text-decoration: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.bonfireLink:hover,
+.bonfireLink:focus-visible {
+  box-shadow: 0 6px 20px rgba(212, 154, 88, 0.35);
+  transform: translateY(-2px);
+  outline: none;
+}
+
+.bonfireTitle {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.bonfireText {
+  color: #e6d6bf;
+  font-size: 0.9rem;
+}

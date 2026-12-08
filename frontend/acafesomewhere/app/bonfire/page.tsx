@@ -6,7 +6,7 @@ export default function BonfirePage() {
   return (
     <CafeShell title="焚火" description="まだ薪を集めているところです。もうしばらくお待ちください。">
       <p>
-        <Link href="/playroom">← プレイコーナーに戻る</Link>
+        <Link href="/desk">← テーブルに戻る</Link>
       </p>
     </CafeShell>
   );

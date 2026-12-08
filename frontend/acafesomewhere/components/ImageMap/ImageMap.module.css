@@ -1,13 +1,13 @@
-.cafeMap {
+.map {
   position: relative;
   width: 100%;
-  /* 元画像 1536x1024 と同じ比率で、画面の端から端まで表示 */
-  aspect-ratio: 3 / 2;
+  /* 元画像と同じ比率で、画面の端から端まで表示(比率は ImageMap.tsx から渡す) */
+  aspect-ratio: var(--map-aspect, 3 / 2);
   overflow: hidden;
   background: #30231b;
 }
 
-.cafeImage {
+.image {
   object-fit: cover;
   object-position: center;
 }
@@ -60,7 +60,7 @@
 
 @media (max-width: 700px) {
   /* スマホでは少し縦長に切り抜いて大きく見せる(中央基準なのでSVGと位置はずれない) */
-  .cafeMap {
+  .map {
     aspect-ratio: 1 / 1.12;
   }
 

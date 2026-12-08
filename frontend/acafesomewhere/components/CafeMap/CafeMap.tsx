@@ -1,28 +1,7 @@
-import Image from "next/image";
-import styles from "./CafeMap.module.css";
+import ImageMap, { type MapSpot } from "../ImageMap/ImageMap";
 
-// 元画像 public/images/Cafe.png のピクセルサイズ
-const IMG_W = 1536;
-const IMG_H = 1024;
-
-// クリックできない部分をどれくらい暗くするか(0〜1)
-const DIM_OPACITY = 0.62;
-// 明るい部分の縁のぼかし量(元画像のpx単位)
-const EDGE_BLUR = 22;
-
-type Spot = {
-  id: string;
-  href: string;
-  label: string;
-  ariaLabel: string;
-  // 元画像(1536x1024)のピクセル座標。<area shape="poly" coords="..."> と同じ書き方
-  points: string;
-  // ラベルを出す位置(元画像のピクセル座標)
-  labelX: number;
-  labelY: number;
-};
-
-const SPOTS: Spot[] = [
+// 店内(public/images/Cafe.png 1536x1024)のクリック領域
+const SPOTS: MapSpot[] = [
   {
     id: "counter",
     href: "/chat",
@@ -90,80 +69,14 @@ const SPOTS: Spot[] = [
 
 export default function CafeMap() {
   return (
-    <section className={styles.cafeMap} aria-label="店内案内">
-      <Image
-        src="/images/Cafe.png"
-        alt="暖かな灯りに包まれた、くまの隠れ家の店内"
-        fill
-        preload
-        sizes="100vw"
-        className={styles.cafeImage}
-      />
-
-      {/* 画像と同じ座標系のSVGを重ねる。slice + 中央寄せで object-fit: cover と一致させる */}
-      <svg
-        className={styles.overlay}
-        viewBox={`0 0 ${IMG_W} ${IMG_H}`}
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <defs>
-          <filter
-            id="cafe-spot-blur"
-            filterUnits="userSpaceOnUse"
-            x={0}
-            y={0}
-            width={IMG_W}
-            height={IMG_H}
-          >
-            <feGaussianBlur stdDeviation={EDGE_BLUR} />
-          </filter>
-          <mask
-            id="cafe-spot-mask"
-            maskUnits="userSpaceOnUse"
-            x={0}
-            y={0}
-            width={IMG_W}
-            height={IMG_H}
-          >
-            {/* 白 = 暗くする / 黒 = 穴(明るいまま) */}
-            <rect width={IMG_W} height={IMG_H} fill="white" />
-            <g filter="url(#cafe-spot-blur)">
-              {SPOTS.map((spot) => (
-                <polygon key={spot.id} points={spot.points} fill="black" />
-              ))}
-            </g>
-          </mask>
-        </defs>
-
-        {/* クリックできる場所以外を暗くする膜 */}
-        <rect
-          width={IMG_W}
-          height={IMG_H}
-          fill={`rgba(12, 8, 5, ${DIM_OPACITY})`}
-          mask="url(#cafe-spot-mask)"
-          pointerEvents="none"
-        />
-
-        {SPOTS.map((spot) => (
-          <a
-            key={spot.id}
-            href={spot.href}
-            aria-label={spot.ariaLabel}
-            className={styles.spotLink}
-          >
-            <title>{spot.ariaLabel}</title>
-            <polygon points={spot.points} className={styles.spot} />
-            <text
-              x={spot.labelX}
-              y={spot.labelY}
-              textAnchor="middle"
-              className={styles.spotLabel}
-            >
-              {spot.label}
-            </text>
-          </a>
-        ))}
-      </svg>
-    </section>
+    <ImageMap
+      id="cafe"
+      src="/images/Cafe.png"
+      alt="暖かな灯りに包まれた、くまの隠れ家の店内"
+      width={1536}
+      height={1024}
+      spots={SPOTS}
+      ariaLabel="店内案内"
+    />
   );
 }

@@ -1,44 +1,69 @@
 import Link from "next/link";
-import CafeShell from "../../components/CafeShell";
+import Header from "../../components/Header/Header";
+import Footer from "../../components/Footer/Footer";
+import ImageMap, { type MapSpot } from "../../components/ImageMap/ImageMap";
 import styles from "./page.module.css";
 
-const corners = [
+// プレイコーナー(public/images/Playroom.jpg 1248x832)のクリック領域
+const SPOTS: MapSpot[] = [
   {
+    id: "shelf",
     href: "/atelier",
-    title: "彩花のアトリエ",
-    text: "誰かの気持ちから生まれた造形物が並んでいる。持って帰るのも、壊すのも自由。",
+    label: "彩花のアトリエ",
+    ariaLabel: "棚に並んだ造形物を見に、彩花のアトリエへ行く",
+    points: "337,251 528,243 530,606 320,600",
+    labelX: 430,
+    labelY: 230,
   },
   {
+    id: "sandplayTable",
     href: "/sandplay",
-    title: "箱庭",
-    text: "砂とミニチュアで、ことばにならない気持ちを置いてみる。",
+    label: "箱庭",
+    ariaLabel: "奥の小さなテーブルで箱庭をつくる",
+    points: "676,408 868,415 852,588 663,577",
+    labelX: 768,
+    labelY: 395,
   },
   {
-    href: "/bonfire",
-    title: "焚火",
-    text: "火を囲んで、誰かと、ときどきAIたちと、ぽつぽつ話す。",
+    id: "treasureBox",
+    href: "/profile",
+    label: "あなたのこと",
+    ariaLabel: "床の宝箱から、あなたのこと(マイページ)を見る",
+    points: "6,650 239,651 242,827 3,825",
+    labelX: 122,
+    labelY: 635,
   },
 ];
 
 export default function PlayroomPage() {
   return (
-    <CafeShell
-      title="プレイコーナー"
-      description="店の奥の扉を抜けると、少し秘密めいた小部屋が続いている。"
-    >
-      <ul className={styles.corners}>
-        {corners.map((corner) => (
-          <li key={corner.href}>
-            <Link href={corner.href} className={styles.card}>
-              <span className={styles.cardTitle}>{corner.title}</span>
-              <span className={styles.cardText}>{corner.text}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <p className={styles.back}>
-        <Link href="/">← 店内に戻る</Link>
-      </p>
-    </CafeShell>
+    <div className={styles.page}>
+      <Header />
+      <main>
+        <section className={styles.intro}>
+          <p className={styles.kicker}>PLAY CORNER</p>
+          <h2>扉の奥の、<br />小さな遊び場。</h2>
+          <p className={styles.description}>
+            店の奥の扉を抜けると、少し秘密めいた小部屋が続いている。
+            気になるものに手を伸ばしてみてください。
+          </p>
+        </section>
+
+        <ImageMap
+          id="playroom"
+          src="/images/Playroom.jpg"
+          alt="画材や造形物、本が並ぶ、店の奥のプレイコーナー"
+          width={1248}
+          height={832}
+          spots={SPOTS}
+          ariaLabel="プレイコーナー案内"
+        />
+
+        <p className={styles.back}>
+          <Link href="/">← 店内に戻る</Link>
+        </p>
+      </main>
+      <Footer />
+    </div>
   );
 }

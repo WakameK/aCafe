@@ -1,53 +1,65 @@
-.corners {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-  margin: 1.5rem 0 0;
-  padding: 0;
-  list-style: none;
+.page {
+  min-height: 100vh;
+  background: #181512;
+  color: #f6eee2;
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  height: 100%;
-  padding: 1.4rem 1.2rem;
-  border: 1px solid #c5a572;
-  border-radius: 10px;
-  background: #fffaf0;
-  color: #3e2723;
-  text-decoration: none;
-  box-shadow: 0 4px 14px rgba(62, 39, 35, 0.12);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+/* 文章部分は中央寄せ。画像マップは ImageMap 側で全幅表示 */
+.intro {
+  width: min(1200px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: clamp(48px, 8vw, 96px) 0 clamp(28px, 5vw, 56px);
 }
 
-.card:hover,
-.card:focus-visible {
-  background: #fff3dc;
-  box-shadow: 0 8px 22px rgba(62, 39, 35, 0.2);
-  transform: translateY(-3px);
-  outline: none;
-}
-
-.cardTitle {
-  font-size: 1.25rem;
+.kicker {
+  margin: 0 0 16px;
+  color: #d49a58;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.18em;
 }
 
-.cardText {
-  color: #5d4e37;
-  font-size: 0.95rem;
-  line-height: 1.7;
+.intro h2 {
+  max-width: 620px;
+  margin: 0;
+  color: #fff7ed;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2.2rem, 5vw, 4.8rem);
+  font-weight: 400;
+  line-height: 1.12;
+}
+
+.description {
+  max-width: 480px;
+  margin: 24px 0 0;
+  color: #c8b9a8;
+  font-size: 0.98rem;
+  line-height: 1.9;
 }
 
 .back {
-  margin: 2rem 0 0;
+  width: min(1200px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 28px 0 56px;
 }
 
 .back a {
-  color: #6d4c41;
+  color: #d49a58;
   font-weight: 600;
   text-decoration: none;
+}
+
+@media (max-width: 700px) {
+  .intro {
+    width: min(100% - 24px, 560px);
+    padding-top: 44px;
+  }
+
+  .intro h2 {
+    font-size: clamp(2.25rem, 11vw, 3.6rem);
+  }
+
+  .description {
+    font-size: 0.9rem;
+  }
 }
