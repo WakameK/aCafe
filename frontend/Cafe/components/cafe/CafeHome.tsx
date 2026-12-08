@@ -1,72 +1,87 @@
-"use client";
-
 // 配置先: components/cafe/CafeHome.tsx
-// 店内のベース画面。各場所をクリックするとページへ遷移する
-// href と位置(%)は仮。cafe_base.jpg(誰もいない店内)基準
+// 店内のベース画面。画面の端から端まで店内を表示し、各場所をクリックするとページへ遷移する
+// クリックできる場所以外は暗くして、押せる場所が自然に目に入るようにしている
 
-import { useLayoutEffect, useRef, useState } from "react";
-import Link from "next/link";
-import styles from "./CafeHome.module.css";
+import ImageMap, { type MapSpot } from "@/components/ImageMap/ImageMap";
 
-const CAFE_IMAGE = "/images/cafe/cafe_base.png"; // 誰もいない店内(4枚目の画像)
-
-const SPOTS = [
-  { label: "カウンター", href: "/counter", left: 60, top: 28, width: 38, height: 38 },
-  { label: "テーブル", href: "/desk", left: 27, top: 60, width: 42, height: 20 },
-  { label: "本棚", href: "/library", left: 49, top: 22, width: 11, height: 28 },
-  { label: "奥の部屋", href: "/atelier", left: 36, top: 19, width: 12, height: 32 }, // 奥は彩花のアトリエ
-  { label: "看板", href: "/about", left: 0, top: 54, width: 18, height: 40 },
+// 店内(public/images/cafe/cafe_base.png 1536x1024)のクリック領域
+// 座標は元画像のピクセル単位。"左上x,左上y 右上x,右上y 右下x,右下y 左下x,左下y"
+const SPOTS: MapSpot[] = [
+  {
+    id: "counter",
+    href: "/chat",
+    label: "カフェのマスターと話す",
+    ariaLabel: "カフェのマスターと話す",
+    points: "1050,230 1340,230 1340,410 1050,410",
+    labelX: 1195,
+    labelY: 215,
+  },
+  {
+    id: "backDoor",
+    href: "/playroom",
+    label: "プレイコーナー",
+    ariaLabel: "奥の部屋(プレイコーナー)へ行く",
+    points: "545,200 745,200 745,520 545,520",
+    labelX: 645,
+    labelY: 185,
+  },
+  {
+    id: "tableWindow",
+    href: "/desk",
+    label: "窓辺の席で誰かと話す",
+    ariaLabel: "窓辺の席で誰かと話す",
+    points: "220,380 500,380 500,600 445,600 445,545 220,545",
+    labelX: 360,
+    labelY: 365,
+  },
+  {
+    id: "tableBack",
+    href: "/desk",
+    label: "奥のテーブルで誰かと話す",
+    ariaLabel: "奥のテーブルで誰かと話す",
+    points: "710,465 1055,465 1055,590 710,590",
+    labelX: 882,
+    labelY: 450,
+  },
+  {
+    id: "tableCenter",
+    href: "/desk",
+    label: "中央のテーブルで誰かと話す",
+    ariaLabel: "中央のテーブルで誰かと話す",
+    points: "430,700 720,615 1050,625 1150,700 1000,790 470,775",
+    labelX: 790,
+    labelY: 830,
+  },
+  {
+    id: "box",
+    href: "/profile",
+    label: "あなたのこと",
+    ariaLabel: "看板の横の箱から、あなたのことを整理する",
+    points: "340,550 445,550 445,680 340,680",
+    labelX: 392,
+    labelY: 710,
+  },
+  {
+    id: "entranceBoard",
+    href: "/about",
+    label: "この店について",
+    ariaLabel: "入口の看板を見る",
+    points: "25,575 245,560 275,950 60,975",
+    labelX: 150,
+    labelY: 545,
+  },
 ];
 
-// 画像の縦横比(幅 / 高さ)
-const RATIO = 3 / 2;
-
 export default function CafeHome() {
-  const stageRef = useRef<HTMLDivElement>(null);
-  // 3:2 を保ったまま箱に収まる最大サイズ
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-
-  useLayoutEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-
-    const fit = () => {
-      const { clientWidth: w, clientHeight: h } = stage;
-      const width = Math.min(w, h * RATIO);
-      setSize({ width, height: width / RATIO });
-    };
-
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, []);
-
   return (
-    <div ref={stageRef} className={styles.stage}>
-      <div
-        className={styles.viewport}
-        style={size ? { width: size.width, height: size.height } : { visibility: "hidden" }}
-      >
-        <img src={CAFE_IMAGE} alt="くまの隠れ家店内" className={styles.bg} draggable={false} />
-
-        {SPOTS.map((s) => (
-          <Link
-            key={s.href}
-            href={s.href}
-            className={styles.spot}
-            style={{
-              left: `${s.left}%`,
-              top: `${s.top}%`,
-              width: `${s.width}%`,
-              height: `${s.height}%`,
-            }}
-            aria-label={s.label}
-          >
-            <span className={styles.label}>{s.label}</span>
-          </Link>
-        ))}
-      </div>
-    </div>
+    <ImageMap
+      id="cafe"
+      src="/images/cafe/cafe_base.png"
+      alt="くまの隠れ家店内"
+      width={1536}
+      height={1024}
+      spots={SPOTS}
+      ariaLabel="店内案内"
+    />
   );
 }
