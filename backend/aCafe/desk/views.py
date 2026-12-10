@@ -7,7 +7,7 @@
   DELETE fires/<id>/               持ち主が火を消す(焚火も発言も消える)
   POST   fires/<id>/join/          輪に入る準備(WebSocketの接続先と、いままでの発言を返す。display_name で名前も更新)
   GET    fires/<id>/messages/      発言の続き(輪にいる人だけ。?before= / ?after=)
-  POST   fires/<id>/gifts/         薪・コーヒーなどを置く
+  POST   fires/<id>/gifts/         薪・コーヒーなどを置く({"drink": true} ならマスターが淹れた一杯を差し入れる)
 
 本人確認は anon_id(ブラウザが持つ匿名ID)だけ。他の人の anon_id を知られないよう、API はどこにも anon_id を返さない。
 """
@@ -151,6 +151,8 @@ def join(request, fire_id):
             "ws_path": f"/ws/fires/{room.id}/?anon_id={anon_id}",
             "history": services.recent_messages(room.id, limit=cfg("DESK_JOIN_HISTORY_LIMIT", 30)),
             "gift_items": services.gift_items(),
+            # カウンターで淹れてもらった一杯(差し入れられるものがあるとき)
+            "my_drink": services.offerable_drink(user),
             "note_draft": room.note_draft if room.owner_id == user.pk else "",
         },
         status=201,
@@ -196,6 +198,17 @@ def gifts(request, fire_id):
         return _error("fire not found", 404)
     if not services.active_presences(room.id).filter(user_id=user.pk).exists():
         return _error("輪に入っている人だけが置けます。", 403)
+
+    if body.get("drink") is True:
+        # マスターが淹れた一杯を差し入れる(1杯につき1回。ふつうの贈り物より火が大きくなる)
+        result = services.give_drink(room.id, user)
+        if result is None:
+            return _error("差し入れられる一杯がありません。カウンターで頼んでみてください。", 409)
+        gift, fire = result
+        services.broadcast(room.id, {"type": "chat.gift", "gift": gift})
+        if fire is not None:
+            services.broadcast(room.id, {"type": "fire.level", "fire": fire})
+        return JsonResponse({"gift": gift, "fire": fire}, status=201)
 
     item = body.get("item") or "薪"
     if item not in services.gift_items():

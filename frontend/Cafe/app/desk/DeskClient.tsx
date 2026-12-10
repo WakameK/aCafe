@@ -48,7 +48,11 @@ type JoinResponse = {
   history: ServerMessage[];
   gift_items: string[];
   note_draft: string;
+  // カウンターでマスターが淹れてくれた一杯(差し入れられるものがあるときだけ)
+  my_drink: DrinkLabel | null;
 };
+
+type DrinkLabel = { id: string; name: string; meaning: string };
 
 type CrisisLine = { name: string; number: string; hours: string };
 type Care = { kind: string; title: string; body: string; lines: CrisisLine[] };
@@ -59,7 +63,15 @@ type ChatLine =
 
 type ServerEvent =
   | ({ type: "chat.message"; message_id?: number | null } & Omit<ServerMessage, "id">)
-  | { type: "chat.presence"; event: "join" | "leave" | "ai_join" | "ai_leave"; user: string; user_id: number | null; count?: number | null }
+  | {
+      type: "chat.presence";
+      event: "join" | "leave" | "ai_join" | "ai_leave";
+      user: string;
+      user_id: number | null;
+      count?: number | null;
+      // 入ってきた人が持っている飲みもの(カウンターで頼んだもの)
+      drink?: DrinkLabel | null;
+    }
   | { type: "chat.gift"; gift: Gift }
   | { type: "chat.guide"; text: string }
   | { type: "chat.hold"; hold_id: string; message: string; softened: string }
@@ -307,7 +319,13 @@ export default function DeskClient() {
         case "chat.presence": {
           // 自分の入退室は出さない(再接続のたびに「席につきました」が出て鬱陶しいため)
           if (ev.user_id !== null && ev.user_id === myId) break;
-          if (ev.event === "join") addNotice(`${ev.user} が輪に加わりました`);
+          if (ev.event === "join") {
+            addNotice(
+              ev.drink
+                ? `${ev.user} が「${ev.drink.name}」を手に、輪に加わりました(「${ev.drink.meaning}」)`
+                : `${ev.user} が輪に加わりました`,
+            );
+          }
           else if (ev.event === "leave") addNotice(`${ev.user} が火のそばを離れました`);
           else if (ev.event === "ai_join") addNotice(`${ev.user} が火にあたりに来ました`);
           else if (ev.event === "ai_leave") addNotice(`${ev.user} が帰っていきました`);
@@ -442,6 +460,23 @@ export default function DeskClient() {
       });
       if (res.status === 429) addNotice("少し待ってから、また置いてね。");
       else if (!res.ok) addNotice(await readError(res, "置けませんでした。"));
+    } catch {
+      addNotice("置けませんでした。");
+    }
+  };
+
+  // カウンターで淹れてもらった一杯を差し入れる(1杯につき1回)
+  const offerDrink = async () => {
+    if (!anonId || !roomId) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/desk/fires/${roomId}/gifts/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ anon_id: anonId, drink: true }),
+      });
+      if (!res.ok) addNotice(await readError(res, "置けませんでした。"));
+      // 置けても置けなくても、この一杯はもう出さない(置けなかったときは手元にないため)
+      setRoom((prev) => (prev ? { ...prev, my_drink: null } : prev));
     } catch {
       addNotice("置けませんでした。");
     }
@@ -619,6 +654,11 @@ export default function DeskClient() {
         </div>
 
         <div className={styles.gifts}>
+          {room.my_drink && (
+            <button type="button" className={styles.giftButton} disabled={!!ended} onClick={offerDrink}>
+              マスターの{room.my_drink.name}を差し入れる
+            </button>
+          )}
           {room.gift_items.map((item) => (
             <button key={item} type="button" className={styles.giftButton} disabled={!!ended} onClick={() => sendGift(item)}>
               {item}を置く

@@ -79,3 +79,31 @@ class InformationSheet(models.Model):
 
     def __str__(self):
         return f"{self.user_id} - {self.mainComplaint}"
+
+# ========================================================================
+# カウンターで頼んだドリンクのモデル(メニューの中身は drinks.py)
+# ========================================================================
+class DrinkOrder(models.Model):
+    STATUS_BREWING = "brewing"  # マスターが淹れている途中
+    STATUS_SERVED = "served"    # 出来上がって手元にある
+    STATUS_CHOICES = [
+        (STATUS_BREWING, "brewing"),
+        (STATUS_SERVED, "served"),
+    ]
+
+    user = models.ForeignKey(Users, on_delete=models.CASCADE, related_name="drink_orders")
+    drink_id = models.CharField(max_length=30)
+    # 「やけに氷の多いお冷」だけで使う。True=ストローあり(聞いてほしい) / False=なし(聞かないでほしい)
+    straw = models.BooleanField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_BREWING)
+    step = models.PositiveSmallIntegerField(default=0)  # いま何番目の工程か(0始まり)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    served_at = models.DateTimeField(null=True, blank=True)
+    # 焚火に差し入れた時刻。1杯につき1回だけ置ける
+    offered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.user_id} - {self.drink_id} ({self.status})"
