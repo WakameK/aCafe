@@ -1,0 +1,126 @@
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem;
+  background: #fffef9;
+  border: 1px solid #e0d4bb;
+  border-radius: 8px;
+  color: #5d4e37;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.name {
+  margin: 0;
+  font-weight: 700;
+  color: #3e2723;
+}
+
+.length {
+  font-size: 0.75rem;
+  color: #8d6e63;
+  white-space: nowrap;
+}
+
+.meaning {
+  margin: 0;
+  color: #6d4c41;
+  font-weight: 600;
+}
+
+.flavor {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #7a6650;
+}
+
+.orderButton {
+  margin-top: auto;
+  align-self: flex-end;
+  padding: 0.4rem 0.9rem;
+  border: none;
+  border-radius: 999px;
+  background: #6d4c41;
+  color: #f5f1de;
+  cursor: pointer;
+}
+
+.orderButton:disabled,
+.strawChoices button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 裏メニュー: 目立たせず、でも開けば意味がはっきり分かるように */
+.secret {
+  padding: 0.75rem 1rem;
+  background: #2f3a40;
+  border-radius: 8px;
+  color: #dfe7ea;
+}
+
+.secret .secretSummary {
+  cursor: pointer;
+  color: #b9c8ce;
+  font-size: 0.9rem;
+}
+
+.secretItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.secretItem .name {
+  color: #f1f6f8;
+}
+
+.secretItem .flavor {
+  color: #c8d6db;
+  font-style: italic;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #e8eef0;
+}
+
+.strawChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.strawChoices button {
+  padding: 0.45rem 0.9rem;
+  border: 1px solid #b9c8ce;
+  border-radius: 999px;
+  background: transparent;
+  color: #f1f6f8;
+  cursor: pointer;
+}

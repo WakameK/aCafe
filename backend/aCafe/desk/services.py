@@ -4,6 +4,7 @@
 - 火: fire_level_now / feed_fire / extinguish(火が消えたら焚火ごと消える)
 - 輪: enter / leave / touch / purge_stale(Presence から人数を数える)
 - 発言・薪: save_human_message / give_gift ほか
+- カウンターの一杯: offerable_drink / give_drink / public_drink_of
 - 一覧: list_fires / fire_to_dict
 - AIキャラの出入り: acquire_character / release_characters
 """
@@ -19,6 +20,8 @@ from django.db import transaction
 from django.db.models import Case, Count, F, IntegerField, Q, When
 from django.utils import timezone
 
+from sosuke import drinks as sosuke_drinks
+from sosuke import orders as sosuke_orders
 from sosuke.models import Users
 from . import ai_manager
 from .models import DrinkGift, Message, Presence, Room
@@ -336,6 +339,39 @@ def give_ai_gift(room_id, character, item, message=""):
     )
     fire = feed_fire(room_id, cfg("DESK_FIRE_FEED_GIFT", 0.15))
     return gift_to_dict(gift), fire
+
+
+# ====================================
+# カウンターで淹れてもらった一杯(sosuke/orders.py)
+# ====================================
+
+def offerable_drink(user, now=None):
+    """差し入れられる一杯を、焚火で見える形({id, name, meaning})で返す。なければ None。
+    裏メニューはふつうの飲みものに見せる。"""
+    order = sosuke_orders.offerable_order(user, now)
+    return sosuke_drinks.public_drink(order.drink_id) if order else None
+
+
+def give_drink(room_id, user, now=None):
+    """手元の一杯を焚火に置く。置けたら (gift, fire)、置けるものがなければ None。"""
+    order = sosuke_orders.offerable_order(user, now)
+    if order is None:
+        return None
+    drink = sosuke_drinks.public_drink(order.drink_id)
+    sosuke_orders.mark_offered(order, now)
+    gift = DrinkGift.objects.create(
+        room_id=room_id,
+        from_user=user,
+        item_name=drink["name"],
+        message=f"マスターが淹れた一杯(「{drink['meaning']}」)",
+    )
+    fire = feed_fire(room_id, cfg("DESK_FIRE_FEED_DRINK", 0.25))
+    return gift_to_dict(gift), fire
+
+
+def public_drink_of(user, now=None):
+    """焚火でほかの人に見せる「いま持っている飲みもの」。"""
+    return sosuke_orders.public_drink_of(user, now)
 
 
 def recently_gave(room_id, user, seconds=5, now=None):

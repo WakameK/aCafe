@@ -1,4 +1,5 @@
 .card {
+  margin-bottom: 1.25rem;
   padding: 1.5rem;
   background: #fffef9;
   border: 1px solid #e0d4bb;
@@ -8,4 +9,17 @@
 .card p {
   margin: 0 0 0.75rem;
   color: #5d4e37;
+  line-height: 1.7;
+}
+
+.card p:last-child {
+  margin-bottom: 0;
+}
+
+.card a {
+  color: #6d4c41;
+}
+
+.error {
+  color: #8d3a2a;
 }
