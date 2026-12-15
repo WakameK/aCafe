@@ -519,3 +519,18 @@
   font-size: 0.9rem;
   color: #5d4e37;
 }
+
+.devButton {
+  border: 1px solid #a68a64;
+  background: transparent;
+  color: #5d4037;
+  padding: 0.2rem 0.7rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.devButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -569,3 +569,68 @@ class OrderRequiredTests(TestCase):
         data = res.json()
         self.assertTrue(data["reply"])
         self.assertTrue(data["resources"])
+
+
+# ========================================================================
+# 書き出し前の整え方(clean_messages)と、会話のリセット
+# ========================================================================
+from .scoring import clean_messages  # noqa: E402
+
+
+class CleanMessagesTests(TestCase):
+    def test_alternates_and_drops_leading_master_lines(self):
+        messages = [
+            {"role": "system", "content": "人格"},
+            {"role": "assistant", "content": "コーヒーですね。"},
+            {"role": "assistant", "content": "(お冷やを置いた)"},
+            {"role": "user", "content": "こんにちは"},
+            {"role": "assistant", "content": "こんにちは。"},
+            {"role": "assistant", "content": "(豆を挽きはじめた)"},
+            {"role": "user", "content": "疲れた"},
+        ]
+        self.assertEqual(clean_messages(messages), [
+            {"role": "system", "content": "人格"},
+            {"role": "user", "content": "こんにちは"},
+            {"role": "assistant", "content": "こんにちは。\n(豆を挽きはじめた)"},
+            {"role": "user", "content": "疲れた"},
+        ])
+
+    def test_replaces_corrected_replies(self):
+        messages = [{"role": "user", "content": "疲れた"}, {"role": "assistant", "content": "疲れたねぇ。"},
+                    {"role": "user", "content": "うん"}]
+        out = clean_messages(messages, 1, {(1, "疲れたねぇ。"): "疲れた、ですか。"})
+        self.assertEqual(out[1]["content"], "疲れた、ですか。")
+        # ほかの人の直しは使わない
+        self.assertEqual(clean_messages(messages, 2, {(1, "疲れたねぇ。"): "x"})[1]["content"], "疲れたねぇ。")
+
+
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5", DEBUG=True,
+                   SOSUKE_REQUIRE_ORDER=False)
+class ExportChainTests(TestCase):
+    ANON = "chain001"
+
+    def talk(self, message, raw):
+        with mock.patch.object(sosuke_ai.OllamaClient, "chat", return_value=raw), \
+             mock.patch.object(sosuke_ai, "model_system_prompt", return_value="人格"):
+            return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": self.ANON, "message": message}),
+                                    content_type="application/json").json()["turn"]["turn_id"]
+
+    def test_later_turns_see_the_corrected_reply(self):
+        first = self.talk("疲れた", "疲れたねぇ。")
+        second = self.talk("うん", "そうですか。")
+        for turn_id, body in [(first, {"score": 2, "ideal": "疲れた、ですか。"}), (second, {"score": 5})]:
+            self.client.patch(f"/api/sosuke/turns/{turn_id}/feedback/", data=json.dumps({"anon_id": self.ANON, **body}),
+                              content_type="application/json")
+        rows = [json.loads(l) for l in self.client.get("/api/sosuke/turns/export/?format=sft").content.decode().splitlines()]
+        later = next(r for r in rows if r["turn_id"] == second)
+        contents = [m["content"] for m in later["messages"]]
+        self.assertIn("疲れた、ですか。", contents)
+        self.assertNotIn("疲れたねぇ。", contents)
+
+    def test_reset_forgets_the_context_but_keeps_scores(self):
+        self.talk("疲れた", "疲れたねぇ。")
+        res = self.client.post("/api/sosuke/chat/reset/", data=json.dumps({"anon_id": self.ANON}),
+                               content_type="application/json")
+        self.assertEqual(res.json()["deleted"], 2)
+        self.assertFalse(ChatLog.objects.exists())
+        self.assertEqual(CounterTurn.objects.count(), 1)

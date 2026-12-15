@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path("chat/", views.chat, name="sosuke-chat"),
+    path("chat/reset/", views.chat_reset, name="sosuke-chat-reset"),
     path("users/<int:user_id>/information-sheet/", views.generate_information_sheet, name="sosuke-info-sheet"),
     path("drinks/", views.drink_menu, name="sosuke-drinks"),
     path("drinks/order/", views.drink_order, name="sosuke-drink-order"),

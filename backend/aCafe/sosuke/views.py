@@ -256,6 +256,24 @@ def drink_current(request):
     return JsonResponse(_with_crisis({"order": orders.order_to_dict(order)}, order))
 
 
+@csrf_exempt
+@require_http_methods(["POST"])
+def chat_reset(request):
+    """
+    カウンターの会話の文脈(マスターが覚えている直近のやりとり)を消して、最初からにする。body: {anon_id}
+    採点した記録(CounterTurn)と手元の一杯は残す。開発用バーの「会話をリセット」から呼ぶ。
+    """
+    body = _body(request)
+    if body is None:
+        return JsonResponse({"error": "invalid json"}, status=400)
+    anon_id = body.get("anon_id")
+    if not anon_id:
+        return JsonResponse({"error": "anon_id is required"}, status=400)
+    user = Users.objects.filter(anon_id=anon_id).order_by("pk").first()
+    deleted = ChatLog.objects.filter(user=user).delete()[0] if user else 0
+    return JsonResponse({"ok": True, "deleted": deleted})
+
+
 # ========================================================================
 # 採点と学習用の書き出し(中身は scoring.py)
 # ========================================================================

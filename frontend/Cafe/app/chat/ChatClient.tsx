@@ -84,6 +84,23 @@ export default function ChatClient() {
   const push = (role: Message["role"], content: string, sources?: Source[], turn?: Turn) =>
     setMessages((prev) => [...prev, { id: seq.current++, role, content, sources, turn }]);
 
+  // 開発用: マスターが覚えている会話を消して、最初からにする(採点と手元の一杯は残る)
+  const resetChat = async () => {
+    if (sending) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/sosuke/chat/reset/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ anon_id: getAnonId() }),
+      });
+      if (!res.ok) throw new Error();
+      setMessages([{ id: seq.current++, role: "bot", content: "……(マスターが黙々と作業している)" }]);
+      setError(null);
+    } catch {
+      setError("リセットできませんでした。");
+    }
+  };
+
   // 採点を保存したら、その返答の記録を差し替える
   const replaceTurn = (updated: Turn) =>
     setMessages((prev) => prev.map((m) => (m.turn?.turn_id === updated.turn_id ? { ...m, turn: updated } : m)));
@@ -182,6 +199,9 @@ export default function ChatClient() {
               <input type="checkbox" checked={showDev} onChange={toggleDev} /> 頭の中・採点を表示
             </label>
             <a href={`${API_BASE}/api/sosuke/turns/export/?format=sft`}>学習用に書き出す</a>
+            <button type="button" className={styles.devButton} onClick={resetChat} disabled={sending}>
+              会話をリセット
+            </button>
           </div>
         )}
 
