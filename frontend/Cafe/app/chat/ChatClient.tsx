@@ -2,15 +2,19 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { drinkApi, type CrisisInfo, type DrinkOrder } from "../../lib/drinkApi";
+import { useSosukeDevToggle } from "../../lib/useSosukeDevToggle";
 import DrinkCounter from "./DrinkCounter";
+import ScorePanel, { type Turn } from "./ScorePanel";
 import styles from "./page.module.css";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 const ANON_ID_KEY = "acafe_anon_id";
+// 採点・頭の中(読み・検討)の表示などの開発用ツール。公開するときは NEXT_PUBLIC_SOSUKE_DEV=0 にして隠す
+const DEV_TOOLS = process.env.NEXT_PUBLIC_SOSUKE_DEV !== "0";
 
 type Source = { title: string; url: string };
 
-type Message = { id: number; role: "user" | "bot"; content: string; sources?: Source[] };
+type Message = { id: number; role: "user" | "bot"; content: string; sources?: Source[]; turn?: Turn };
 
 type CrisisResource = {
   name: string;
@@ -32,6 +36,8 @@ type ChatResponse = {
   order?: DrinkOrder;
   // このひとことでドリンクが出来上がったときだけ入る
   served_line?: string;
+  // Ollama が答えたときだけ入る(採点用の1往復の記録)
+  turn?: Turn;
 };
 
 // サーバーから来た URL は http(s) のものだけリンクにする
@@ -60,6 +66,8 @@ export default function ChatClient() {
   const [crisis, setCrisis] = useState<{ message: string; resources: CrisisResource[] } | null>(null);
   // カウンターで頼んだ一杯(淹れている途中 / 手元にある)
   const [order, setOrder] = useState<DrinkOrder | null>(null);
+  // 開発用:返答の下に頭の中と採点欄を出すか
+  const [showDev, toggleDev] = useSosukeDevToggle();
 
   const seq = useRef(1);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -68,8 +76,12 @@ export default function ChatClient() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages, sending]);
 
-  const push = (role: Message["role"], content: string, sources?: Source[]) =>
-    setMessages((prev) => [...prev, { id: seq.current++, role, content, sources }]);
+  const push = (role: Message["role"], content: string, sources?: Source[], turn?: Turn) =>
+    setMessages((prev) => [...prev, { id: seq.current++, role, content, sources, turn }]);
+
+  // 採点を保存したら、その返答の記録を差し替える
+  const replaceTurn = (updated: Turn) =>
+    setMessages((prev) => prev.map((m) => (m.turn?.turn_id === updated.turn_id ? { ...m, turn: updated } : m)));
 
   const showCrisis = (data: CrisisInfo) => {
     if (data.crisis && data.resources?.length) {
@@ -120,7 +132,7 @@ export default function ChatClient() {
         setError(data.error ?? "マスターに声が届かなかったみたいです。少ししてからもう一度どうぞ。");
         return;
       }
-      push("bot", data.reply, data.search?.sources.filter((s) => isHttpUrl(s.url)));
+      push("bot", data.reply, data.search?.sources.filter((s) => isHttpUrl(s.url)), data.turn);
       if (data.order) setOrder(data.order);
       if (data.served_line) push("bot", data.served_line);
     } catch {
@@ -138,9 +150,23 @@ export default function ChatClient() {
           <p>マスターが黙々と作業している...</p>
         </div>
 
+        {DEV_TOOLS && (
+          <div className={styles.devBar}>
+            <label>
+              <input type="checkbox" checked={showDev} onChange={toggleDev} /> 頭の中・採点を表示
+            </label>
+            <a href={`${API_BASE}/api/sosuke/turns/export/?format=sft`}>学習用に書き出す</a>
+          </div>
+        )}
+
         <div className={styles.chatBox} aria-live="polite">
           {messages.map((m) => (
-            <div key={m.id} className={`${styles.chatMessage} ${m.role === "user" ? styles.user : styles.bot}`}>
+            <div
+              key={m.id}
+              className={`${styles.chatMessage} ${m.role === "user" ? styles.user : styles.bot} ${
+                DEV_TOOLS && showDev && m.turn ? styles.withScore : ""
+              }`}
+            >
               <div className={m.role === "user" ? styles.userBubble : styles.botBubble}>
                 {m.content}
                 {m.sources && m.sources.length > 0 && (
@@ -158,6 +184,9 @@ export default function ChatClient() {
                   </details>
                 )}
               </div>
+              {DEV_TOOLS && showDev && m.turn && (
+                <ScorePanel turn={m.turn} anonId={getAnonId} onSaved={replaceTurn} />
+              )}
             </div>
           ))}
           {sending && (

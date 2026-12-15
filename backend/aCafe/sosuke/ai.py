@@ -14,6 +14,9 @@ SYSTEM が焼き込まれている前提で、こちらからは人格のシス�
 1. まず AI に「この発言に、調べないと正しく答えられない言葉があるか」を JSON で判定させる
 2. あれば SearXNG で検索し、結果を「マスターだけが見ているメモ」として発言に添えて返答させる
 希死念慮がうかがえるとき(crisis)は返答を遅らせないため検索しない。
+
+三層(読み・検討・返答)で学習したモデルの出力は layers.py で切り分け、返答だけを返す。
+採点用に生出力や送った messages が欲しいときは generate_sosuke_reply(..., trace={}) を渡す。
 """
 import logging
 import random
@@ -23,6 +26,7 @@ from django.conf import settings
 
 from desk.ai_manager import OllamaClient
 
+from .layers import split_layers
 from .search import sanitize_query, web_search
 
 logger = logging.getLogger(__name__)
@@ -129,7 +133,8 @@ def build_search_note(query: str, results) -> str:
     return "\n".join(lines)
 
 
-def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "", extra_instruction: str = "") -> str:
+def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "", extra_instruction: str = "",
+                  trace=None) -> str:
     dedicated_model = getattr(settings, "SOSUKE_MODEL", "")
     client = OllamaClient(model=_reply_model())
 
@@ -151,13 +156,20 @@ def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "
     # 専用モデルは Modelfile の SYSTEM に人格が入っているので、system を増やさず発言側にメモを添える
     messages.append({"role": "user", "content": user_message + search_note})
 
-    return client.chat(messages, timeout=getattr(settings, "SOSUKE_TIMEOUT", 120)).strip()
+    raw = client.chat(messages, timeout=getattr(settings, "SOSUKE_TIMEOUT", 120)).strip()
+    layers = split_layers(raw)
+    if trace is not None:
+        trace.update({"model": _reply_model(), "messages": messages, "raw": raw, **layers})
+    return layers["reply"]
 
 
-def generate_sosuke_reply(history, user_message: str, crisis: bool = False, extra_instruction: str = ""):
+def generate_sosuke_reply(history, user_message: str, crisis: bool = False, extra_instruction: str = "",
+                          trace=None):
     """(返答テキスト, 実際に使ったプロバイダ名, 調べもの) を返す。
     extra_instruction はドリンクの注文などに合わせてマスターに足す指示。
-    調べものは検索したときだけ {"query": ..., "sources": [{"title", "url"}, ...]}、しなければ None。"""
+    調べものは検索したときだけ {"query": ..., "sources": [{"title", "url"}, ...]}、しなければ None。
+    trace に dict を渡すと、Ollama が答えたときだけ model / messages / raw / reading / deliberation / reply が入る
+    (採点・学習データ用)。"""
     provider = getattr(settings, "SOSUKE_AI_PROVIDER", "auto")
 
     if provider == "mock":
@@ -176,7 +188,7 @@ def generate_sosuke_reply(history, user_message: str, crisis: bool = False, extr
             }
 
     try:
-        reply = _ollama_reply(history, user_message, crisis, search_note, extra_instruction)
+        reply = _ollama_reply(history, user_message, crisis, search_note, extra_instruction, trace)
         if reply:
             return reply, "ollama", search_info
     except (requests.RequestException, KeyError, ValueError) as exc:
