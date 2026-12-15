@@ -95,6 +95,8 @@ def generate_information_sheet(request, user_id):
 def chat(request):
     """
     マスター(聡介)との1対1チャット。
+    まず一杯頼んでから話す(SOSUKE_REQUIRE_ORDER)。頼んでいなければ 409 と need_order=true を返す。
+    ただし希死念慮がうかがえる発言は、頼んでいなくても受け止めて返事をする。
     ユーザーの発言に希死念慮・自殺念慮がうかがえる場合は crisis=true と相談窓口の一覧を返し、
     フロント側でチャット窓の下に表示する。判定はAIではなくキーワード照合で行う(crisis.py)。
     """
@@ -118,13 +120,23 @@ def chat(request):
     secret = order is not None and drinks.is_secret(order.drink_id)
     crisis = detect_suicidal_ideation(message) or secret
 
+    # まず一杯頼んでから話す。ただし、つらさがうかがえる言葉は、頼んでいなくても必ず受け止める
+    if order is None and not crisis and getattr(settings, "SOSUKE_REQUIRE_ORDER", True):
+        return JsonResponse(
+            {"error": "まずは黒板から一杯どうぞ。話は、それを淹れながら聞きます。", "need_order": True,
+             "crisis": False},
+            status=409,
+        )
+
     history = list(ChatLog.objects.filter(user=user).order_by("-created_at")[:12])[::-1]
     ChatLog.objects.create(user=user, role="user", message=message)
 
     trace = {}
     try:
         reply, provider, search_info = generate_sosuke_reply(
-            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order), trace=trace
+            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order), trace=trace,
+            # 来談者の手元の時刻(おはよう/こんにちは/こんばんはの使い分け用)
+            context={"client_time": body.get("client_time"), "tz_offset": body.get("tz_offset")},
         )
     except Exception:
         # AIが落ちていても、窓口の案内だけは必ず返す
@@ -244,6 +256,24 @@ def drink_current(request):
     return JsonResponse(_with_crisis({"order": orders.order_to_dict(order)}, order))
 
 
+@csrf_exempt
+@require_http_methods(["POST"])
+def chat_reset(request):
+    """
+    カウンターの会話の文脈(マスターが覚えている直近のやりとり)を消して、最初からにする。body: {anon_id}
+    採点した記録(CounterTurn)と手元の一杯は残す。開発用バーの「会話をリセット」から呼ぶ。
+    """
+    body = _body(request)
+    if body is None:
+        return JsonResponse({"error": "invalid json"}, status=400)
+    anon_id = body.get("anon_id")
+    if not anon_id:
+        return JsonResponse({"error": "anon_id is required"}, status=400)
+    user = Users.objects.filter(anon_id=anon_id).order_by("pk").first()
+    deleted = ChatLog.objects.filter(user=user).delete()[0] if user else 0
+    return JsonResponse({"ok": True, "deleted": deleted})
+
+
 # ========================================================================
 # 採点と学習用の書き出し(中身は scoring.py)
 # ========================================================================
@@ -269,6 +299,13 @@ def turn_feedback(request, turn_id):
     except scoring.FeedbackError as e:
         return JsonResponse({"error": str(e)}, status=400)
     return JsonResponse(scoring.turn_to_dict(turn))
+
+
+@require_http_methods(["GET"])
+def scoring_choices(request):
+    """採点画面の「直す」で検討に差し込む、意図と技法の一覧(prompts/intents.txt・techniques.txt)。"""
+    return JsonResponse({"intents": scoring.load_choices("intents"),
+                         "techniques": scoring.load_choices("techniques")})
 
 
 def _export_allowed(request):

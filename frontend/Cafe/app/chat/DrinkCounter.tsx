@@ -15,8 +15,8 @@ type Props = {
 
 /**
  * チャットのすぐ下に出す、手元の一杯の様子(淹れている途中 / 出来上がり)。
- * 広い画面ではメニューは左の黒板(MenuBoard)に出すので、ここでは狭い画面のときだけ
- * 「メニューを見る」を出す(最初は閉じておき、チャットを押し下げないようにする)。
+ * 広い画面ではメニューは左の黒板(MenuBoard)に出すので、ここでは狭い画面のときだけメニューを出す。
+ * まだ何も頼んでいないときは開いておき(まず一杯頼んでから話す)、頼んだあとは閉じておく。
  */
 export default function DrinkCounter({ order, actions, disabled }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -63,20 +63,26 @@ export default function DrinkCounter({ order, actions, disabled }: Props) {
         </div>
       )}
 
+      {/* まず一杯頼んでから話す。広い画面ではメニューは左の黒板にある */}
+      {!brewing && !order && (
+        <p className={styles.orderFirst}>
+          <span className={styles.wideOnly}>← まずは左の黒板から、一杯どうぞ。</span>
+          <span className={styles.narrowOnly}>まずは下のメニューから、一杯どうぞ。</span>
+          淹れているあいだに、マスターが話を聞いてくれます。
+        </p>
+      )}
+
       {/* 狭い画面だけ: 黒板の代わりの、たためるメニュー */}
       {!brewing && actions.menu && (
         <details
           className={`${styles.menuDetails} ${styles.narrowOnly}`}
-          open={menuOpen}
+          open={menuOpen || !order}
           onToggle={(e) => setMenuOpen(e.currentTarget.open)}
         >
-          <summary>{order ? "ほかのものを頼む" : "メニューを見る"}</summary>
+          <summary>{order ? "ほかのものを頼む" : "メニュー"}</summary>
           <DrinkMenuList menu={actions.menu} onOrder={orderFromList} disabled={locked} />
         </details>
       )}
-
-      {/* 広い画面: メニューは左の黒板にある */}
-      {!brewing && !order && <p className={`${styles.hint} ${styles.wideOnly}`}>← 左の黒板から、飲みものを頼めます。</p>}
 
       {actions.error && <p className={styles.drinkError}>{actions.error}</p>}
     </div>
