@@ -3,9 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { drinkApi, type CrisisInfo, type DrinkOrder } from "../../lib/drinkApi";
 import { useSosukeDevToggle } from "../../lib/useSosukeDevToggle";
+import CafeShell from "../../components/CafeShell";
 import DrinkCounter from "./DrinkCounter";
+import MenuBoard from "./MenuBoard";
 import ScorePanel, { type Turn } from "./ScorePanel";
 import styles from "./page.module.css";
+import { useDrinkActions } from "./useDrinkActions";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 const ANON_ID_KEY = "acafe_anon_id";
@@ -108,6 +111,8 @@ export default function ChatClient() {
     setOrder(next);
     if (crisisInfo) showCrisis(crisisInfo);
   };
+  // 左の黒板と、チャット下の注文状況で同じ状態を使う
+  const drinkActions = useDrinkActions(onDrinkUpdate);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -143,7 +148,11 @@ export default function ChatClient() {
   };
 
   return (
-    <>
+    <CafeShell
+      title="カフェのマスターと話す"
+      description="マスターに話しかけてください。"
+      aside={<MenuBoard order={order} actions={drinkActions} disabled={sending} />}
+    >
       <div className={styles.chatContainer}>
         <div className={styles.chatHeader}>
           <h3>☕ カフェのカウンター</h3>
@@ -197,7 +206,7 @@ export default function ChatClient() {
           <div ref={bottomRef} />
         </div>
 
-        <DrinkCounter order={order} onUpdate={onDrinkUpdate} disabled={sending} />
+        <DrinkCounter order={order} actions={drinkActions} disabled={sending} />
 
         {error && <p className={styles.error}>{error}</p>}
 
@@ -242,6 +251,6 @@ export default function ChatClient() {
           </ul>
         </aside>
       )}
-    </>
+    </CafeShell>
   );
 }
