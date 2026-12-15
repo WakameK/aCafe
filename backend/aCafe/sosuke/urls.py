@@ -12,4 +12,5 @@ urlpatterns = [
     path("turns/<int:turn_id>/feedback/", views.turn_feedback, name="sosuke-turn-feedback"),
     path("turns/export/", views.turns_export, name="sosuke-turns-export"),
     path("turns/stats/", views.turns_stats, name="sosuke-turns-stats"),
+    path("turns/choices/", views.scoring_choices, name="sosuke-scoring-choices"),
 ]

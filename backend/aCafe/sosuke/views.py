@@ -124,7 +124,9 @@ def chat(request):
     trace = {}
     try:
         reply, provider, search_info = generate_sosuke_reply(
-            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order), trace=trace
+            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order), trace=trace,
+            # 来談者の手元の時刻(おはよう/こんにちは/こんばんはの使い分け用)
+            context={"client_time": body.get("client_time"), "tz_offset": body.get("tz_offset")},
         )
     except Exception:
         # AIが落ちていても、窓口の案内だけは必ず返す
@@ -269,6 +271,13 @@ def turn_feedback(request, turn_id):
     except scoring.FeedbackError as e:
         return JsonResponse({"error": str(e)}, status=400)
     return JsonResponse(scoring.turn_to_dict(turn))
+
+
+@require_http_methods(["GET"])
+def scoring_choices(request):
+    """採点画面の「直す」で検討に差し込む、意図と技法の一覧(prompts/intents.txt・techniques.txt)。"""
+    return JsonResponse({"intents": scoring.load_choices("intents"),
+                         "techniques": scoring.load_choices("techniques")})
 
 
 def _export_allowed(request):

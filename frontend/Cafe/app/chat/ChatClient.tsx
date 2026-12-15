@@ -128,7 +128,13 @@ export default function ChatClient() {
       const res = await fetch(`${API_BASE}/api/sosuke/chat/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ anon_id: getAnonId(), message: text }),
+        body: JSON.stringify({
+          anon_id: getAnonId(),
+          message: text,
+          // 手元の時計(マスターが おはよう/こんにちは/こんばんは を使い分ける)
+          client_time: new Date().toISOString(),
+          tz_offset: -new Date().getTimezoneOffset(),
+        }),
       });
       const data: ChatResponse = await res.json().catch(() => ({}));
 

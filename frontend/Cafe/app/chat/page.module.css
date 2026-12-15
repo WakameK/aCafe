@@ -366,6 +366,7 @@
 
 .thought p {
   margin: 0.2rem 0;
+  white-space: pre-wrap;
 }
 
 .thought b {
@@ -472,4 +473,39 @@
   .wideOnly {
     display: block;
   }
+}
+
+/* 直す欄: 検討に差し込む意図・技法の札 */
+.chips {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: -0.2rem;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.chipLabel {
+  min-width: 2.2rem;
+  font-weight: 700;
+  color: #8d6e63;
+}
+
+.chip {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid #c5a572;
+  border-radius: 999px;
+  background: #fffaf2;
+  color: #5d4037;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: #f3e6cf;
 }

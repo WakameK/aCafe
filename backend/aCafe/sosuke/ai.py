@@ -6,9 +6,10 @@ SOSUKE_AI_PROVIDER で接続先を切り替える:
 - "mock"  : AIを使わず、簡易なダミー応答を返す(動作確認用)
 - "auto"  : Ollama を試し、繋がらなければダミー応答にフォールバック(デフォルト)
 
-SOSUKE_MODEL を指定した場合は、そのモデル(例: kuma-counselor-v1)の Modelfile に
-SYSTEM が焼き込まれている前提で、こちらからは人格のシステムプロンプトを送らない。
-未指定なら共有の OLLAMA_MODEL に簡易の人格プロンプトを付けて使う。
+SOSUKE_MODEL を指定した場合は、そのモデル(例: kuma-counselor-v1)の Modelfile に焼き込まれた
+SYSTEM(人格)を Ollama から読み出して使う。未指定なら共有の OLLAMA_MODEL に簡易の人格プロンプトを付けて使う。
+Ollama は messages に system があると Modelfile の SYSTEM を使わないので、
+人格・世界観(prompts/world.md)・いまの時刻・ドリンクや crisis の指示を、こちらで1つの system にまとめて送る。
 
 分からない言葉の調べもの(sosuke/search.py):
 1. まず AI に「この発言に、調べないと正しく答えられない言葉があるか」を JSON で判定させる
@@ -20,12 +21,14 @@ SYSTEM が焼き込まれている前提で、こちらからは人格のシス�
 """
 import logging
 import random
+import time
 
 import requests
 from django.conf import settings
 
 from desk.ai_manager import OllamaClient
 
+from .context import build_context
 from .layers import split_layers
 from .search import sanitize_query, web_search
 
@@ -87,6 +90,28 @@ def _reply_model() -> str:
     return getattr(settings, "SOSUKE_MODEL", "") or settings.OLLAMA_MODEL
 
 
+# 専用モデルに焼き込まれた SYSTEM の控え {model: (読んだ時刻, system)}。
+# ollama create し直したときに追いつくよう、5分で読み直す
+_MODEL_SYSTEM_CACHE = {}
+MODEL_SYSTEM_TTL = 300
+
+
+def model_system_prompt(model: str) -> str:
+    """Ollama の /api/show から、Modelfile の SYSTEM を読む。読めなければ空文字。"""
+    cached = _MODEL_SYSTEM_CACHE.get(model)
+    if cached and time.monotonic() - cached[0] < MODEL_SYSTEM_TTL:
+        return cached[1]
+    try:
+        resp = requests.post(f"{settings.OLLAMA_HOST}/api/show", json={"model": model}, timeout=5)
+        resp.raise_for_status()
+        system = (resp.json().get("system") or "").strip()
+    except (requests.RequestException, ValueError) as exc:
+        logger.info("モデル %s の SYSTEM を読めませんでした: %s", model, exc)
+        return ""
+    _MODEL_SYSTEM_CACHE[model] = (time.monotonic(), system)
+    return system
+
+
 def decide_search_query(user_message: str) -> str:
     """調べる必要があれば検索語を、なければ空文字を返す。判定に失敗したら空文字。"""
     if getattr(settings, "WEB_SEARCH_PROVIDER", "searxng") == "off":
@@ -134,26 +159,28 @@ def build_search_note(query: str, results) -> str:
 
 
 def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "", extra_instruction: str = "",
-                  trace=None) -> str:
+                  trace=None, context=None) -> str:
     dedicated_model = getattr(settings, "SOSUKE_MODEL", "")
     client = OllamaClient(model=_reply_model())
 
     messages = []
     system_parts = []
-    if not dedicated_model:
-        system_parts.append(FALLBACK_PERSONA)
+    # 人格: 専用モデルなら焼き込まれた SYSTEM、読めなければ(や共有モデルなら)簡易の人格
+    persona = model_system_prompt(dedicated_model) if dedicated_model else ""
+    system_parts.append(persona or FALLBACK_PERSONA)
+    # 世界観といまの時刻
+    system_parts.append(build_context(**(context or {})))
     if crisis:
         system_parts.append(CRISIS_INSTRUCTION)
     if extra_instruction:
-        # ドリンクの注文に合わせた指示(drinks.ai_instruction)。専用モデルでも system に足す
+        # ドリンクの注文に合わせた指示(drinks.ai_instruction)
         system_parts.append(extra_instruction)
-    if system_parts:
-        messages.append({"role": "system", "content": "\n".join(system_parts)})
+    messages.append({"role": "system", "content": "\n\n".join(p for p in system_parts if p)})
 
     for log in history[-HISTORY_LIMIT:]:
         role = "user" if log.role == "user" else "assistant"
         messages.append({"role": role, "content": log.message})
-    # 専用モデルは Modelfile の SYSTEM に人格が入っているので、system を増やさず発言側にメモを添える
+    # 調べもののメモは、その発言にだけ添える(履歴には残さない)
     messages.append({"role": "user", "content": user_message + search_note})
 
     raw = client.chat(messages, timeout=getattr(settings, "SOSUKE_TIMEOUT", 120)).strip()
@@ -164,12 +191,13 @@ def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "
 
 
 def generate_sosuke_reply(history, user_message: str, crisis: bool = False, extra_instruction: str = "",
-                          trace=None):
+                          trace=None, context=None):
     """(返答テキスト, 実際に使ったプロバイダ名, 調べもの) を返す。
     extra_instruction はドリンクの注文などに合わせてマスターに足す指示。
     調べものは検索したときだけ {"query": ..., "sources": [{"title", "url"}, ...]}、しなければ None。
     trace に dict を渡すと、Ollama が答えたときだけ model / messages / raw / reading / deliberation / reply が入る
-    (採点・学習データ用)。"""
+    (採点・学習データ用)。
+    context には来談者の手元の時刻 {"client_time": ..., "tz_offset": ...} を渡せる(context.py)。"""
     provider = getattr(settings, "SOSUKE_AI_PROVIDER", "auto")
 
     if provider == "mock":
@@ -188,7 +216,7 @@ def generate_sosuke_reply(history, user_message: str, crisis: bool = False, extr
             }
 
     try:
-        reply = _ollama_reply(history, user_message, crisis, search_note, extra_instruction, trace)
+        reply = _ollama_reply(history, user_message, crisis, search_note, extra_instruction, trace, context)
         if reply:
             return reply, "ollama", search_info
     except (requests.RequestException, KeyError, ValueError) as exc:
