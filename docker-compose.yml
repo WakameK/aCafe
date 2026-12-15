@@ -20,6 +20,8 @@ services:
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama
+      # 学習済みGGUFとModelfileを置く場所(ollama create で読み込む)
+      - ./ollama-models:/models
     ports:
       - "11434:11434"
     networks:

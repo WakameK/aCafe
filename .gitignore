@@ -6,3 +6,6 @@ __pycache__/
 *.py[cod]
 *.sqlite3
 /staticfiles/
+
+# 学習済みモデル本体(数GBあるのでGitに入れない。Hugging Faceから取ってくる)
+ollama-models/*.gguf

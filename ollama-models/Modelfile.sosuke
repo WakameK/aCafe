@@ -1,0 +1,13 @@
+# 学習済みGGUFを Ollama に「sosuke-v5」として登録するためのModelfile
+# GGUFは同じフォルダ(ollama-models/)に置く。ファイル名は実物に合わせて書き換える。
+FROM ./sosuke-v5.gguf
+
+# チャットテンプレートはGGUF内(Unslothの書き出し)のものをOllamaが自動で使う。
+# 返答がおかしい(テンプレートが合っていない)ときだけ、学習時のテンプレートをTEMPLATEで書く。
+
+PARAMETER temperature 0.6
+PARAMETER top_p 0.9
+PARAMETER num_ctx 4096
+
+# systemプロンプトは backend/aCafe/sosuke/prompts/system.txt から毎回送るので、ここには書かない。
+# (ここに焼き込みたい場合は prompts/settings.json の send_system_prompt を false にする)

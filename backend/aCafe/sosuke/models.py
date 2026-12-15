@@ -50,6 +50,34 @@ class ChatLog(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+# ========================================================================
+# カウンター(聡介)との1往復の記録 + 採点
+#   モデルに送った内容・生出力・自分が付けた点数/模範解答/ダメ出しをまとめて持つ。
+#   ここから書き出したJSONLを次の学習に使う(採点→学習→新モデルで会話→採点…の周回)
+# ========================================================================
+class CounterTurn(models.Model):
+    user = models.ForeignKey(Users, on_delete=models.CASCADE)
+    model_name = models.CharField(max_length=100)       # どのモデルの返答か(sosuke-v5など)
+    temperature = models.FloatField(default=0.6)
+    messages = models.JSONField()                       # モデルに送ったmessages(system・履歴込み)
+    user_message = models.TextField()                   # このターンの来談者の発言
+    raw = models.TextField()                            # モデルの生出力(読み・検討・返答込み)
+    reading = models.TextField(blank=True, default="")
+    deliberation = models.TextField(blank=True, default="")
+    reply = models.TextField(blank=True, default="")
+    score = models.IntegerField(null=True, blank=True)  # 1〜5。未採点はnull
+    ideal = models.TextField(blank=True, default="")    # 模範解答(生出力と同じ三層の形で書く)
+    comment = models.TextField(blank=True, default="")  # なぜダメか/なぜ良いか
+    archived = models.BooleanField(default=False)       # 会話リセットで画面から消えたもの(採点は残す)
+    created_at = models.DateTimeField(auto_now_add=True)
+    rated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.model_name} #{self.pk} score={self.score}"
+
 
 
 
