@@ -129,7 +129,7 @@ def build_search_note(query: str, results) -> str:
     return "\n".join(lines)
 
 
-def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "") -> str:
+def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "", extra_instruction: str = "") -> str:
     dedicated_model = getattr(settings, "SOSUKE_MODEL", "")
     client = OllamaClient(model=_reply_model())
 
@@ -139,6 +139,9 @@ def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "
         system_parts.append(FALLBACK_PERSONA)
     if crisis:
         system_parts.append(CRISIS_INSTRUCTION)
+    if extra_instruction:
+        # ドリンクの注文に合わせた指示(drinks.ai_instruction)。専用モデルでも system に足す
+        system_parts.append(extra_instruction)
     if system_parts:
         messages.append({"role": "system", "content": "\n".join(system_parts)})
 
@@ -151,8 +154,9 @@ def _ollama_reply(history, user_message: str, crisis: bool, search_note: str = "
     return client.chat(messages, timeout=getattr(settings, "SOSUKE_TIMEOUT", 120)).strip()
 
 
-def generate_sosuke_reply(history, user_message: str, crisis: bool = False):
+def generate_sosuke_reply(history, user_message: str, crisis: bool = False, extra_instruction: str = ""):
     """(返答テキスト, 実際に使ったプロバイダ名, 調べもの) を返す。
+    extra_instruction はドリンクの注文などに合わせてマスターに足す指示。
     調べものは検索したときだけ {"query": ..., "sources": [{"title", "url"}, ...]}、しなければ None。"""
     provider = getattr(settings, "SOSUKE_AI_PROVIDER", "auto")
 
@@ -172,7 +176,7 @@ def generate_sosuke_reply(history, user_message: str, crisis: bool = False):
             }
 
     try:
-        reply = _ollama_reply(history, user_message, crisis, search_note)
+        reply = _ollama_reply(history, user_message, crisis, search_note, extra_instruction)
         if reply:
             return reply, "ollama", search_info
     except (requests.RequestException, KeyError, ValueError) as exc:

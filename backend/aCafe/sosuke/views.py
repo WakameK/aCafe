@@ -5,7 +5,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from desk.ai_manager import OllamaClient
-from desk.services import get_or_create_guest
+from desk.services import get_or_create_guest, valid_anon_id
+from . import drinks, orders
 from .ai import generate_sosuke_reply
 from .crisis import CRISIS_MESSAGE, CRISIS_RESOURCES, detect_suicidal_ideation
 from .models import ChatLog, InformationSheet, Users
@@ -108,13 +109,18 @@ def chat(request):
         return JsonResponse({"error": "message is too long"}, status=400)
 
     user = get_or_create_guest(anon_id)
-    crisis = detect_suicidal_ideation(message)
+    # 「やけに氷の多いお冷」を頼んでいる間は、言葉にしていなくても希死念慮があるものとして扱う
+    order = orders.current_order(user)
+    secret = order is not None and drinks.is_secret(order.drink_id)
+    crisis = detect_suicidal_ideation(message) or secret
 
     history = list(ChatLog.objects.filter(user=user).order_by("-created_at")[:12])[::-1]
     ChatLog.objects.create(user=user, role="user", message=message)
 
     try:
-        reply, provider, search_info = generate_sosuke_reply(history, message, crisis=crisis)
+        reply, provider, search_info = generate_sosuke_reply(
+            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order)
+        )
     except Exception:
         # AIが落ちていても、窓口の案内だけは必ず返す
         payload = {"error": "AIに接続できませんでした", "crisis": crisis}
@@ -125,8 +131,104 @@ def chat(request):
     ChatLog.objects.create(user=user, role="sosuke", message=reply)
 
     payload = {"reply": reply, "provider": provider, "crisis": crisis}
+    # 淹れている途中なら、1回話すごとに工程が1つ進む
+    if order is not None:
+        if orders.advance(order):
+            served = drinks.served_line(order.drink_id)
+            ChatLog.objects.create(user=user, role="sosuke", message=served)
+            payload["served_line"] = served
+        payload["order"] = orders.order_to_dict(order)
     if search_info:
         payload["search"] = search_info
     if crisis:
         payload.update({"crisis_message": CRISIS_MESSAGE, "resources": CRISIS_RESOURCES})
     return JsonResponse(payload)
+
+
+# ========================================================================
+# ドリンク(メニューの中身は drinks.py、注文の処理は orders.py)
+# ========================================================================
+
+def _body(request):
+    try:
+        data = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _with_crisis(payload, order):
+    """裏メニューを頼んだときは、聞く・聞かないにかかわらず相談窓口を必ず添える。"""
+    secret = order is not None and drinks.is_secret(order.drink_id)
+    payload["crisis"] = secret
+    if secret:
+        payload.update({"crisis_message": CRISIS_MESSAGE, "resources": CRISIS_RESOURCES})
+    return payload
+
+
+@require_http_methods(["GET"])
+def drink_menu(request):
+    """メニュー。裏メニューは secret に分けて返す。"""
+    return JsonResponse(drinks.menu())
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def drink_order(request):
+    """
+    ドリンクを頼む。body: {anon_id, drink_id, straw?}
+    straw は「やけに氷の多いお冷」のときだけ必要(true=聞いてほしい / false=聞かないでほしい)。
+    マスターのひとことはAIを使わずに決まった文を返す(AIが落ちていても注文はできるように)。
+    """
+    body = _body(request)
+    if body is None:
+        return JsonResponse({"error": "invalid json"}, status=400)
+    anon_id = body.get("anon_id")
+    if not valid_anon_id(anon_id):
+        return JsonResponse({"error": "anon_id is required"}, status=400)
+
+    user = get_or_create_guest(anon_id)
+    try:
+        order, line = orders.place_order(user, body.get("drink_id"), body.get("straw"))
+    except orders.OrderError as e:
+        return JsonResponse({"error": e.message}, status=400)
+
+    ChatLog.objects.create(user=user, role="sosuke", message=line)
+    payload = {"line": line, "order": orders.order_to_dict(order)}
+    return JsonResponse(_with_crisis(payload, order), status=201)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def drink_wait(request):
+    """話さずに待つ。工程が1つ進む。body: {anon_id}"""
+    body = _body(request)
+    if body is None:
+        return JsonResponse({"error": "invalid json"}, status=400)
+    anon_id = body.get("anon_id")
+    if not valid_anon_id(anon_id):
+        return JsonResponse({"error": "anon_id is required"}, status=400)
+
+    user = get_or_create_guest(anon_id)
+    order = orders.current_order(user)
+    if order is None or order.status != order.STATUS_BREWING:
+        return JsonResponse({"error": "淹れている途中のドリンクはありません。"}, status=409)
+
+    step_name = drinks.get_drink(order.drink_id)["steps"][order.step]
+    lines = [drinks.wait_line(step_name)]
+    if orders.advance(order):
+        lines.append(drinks.served_line(order.drink_id))
+    for line in lines:
+        ChatLog.objects.create(user=user, role="sosuke", message=line)
+    return JsonResponse({"lines": lines, "order": orders.order_to_dict(order)})
+
+
+@require_http_methods(["GET"])
+def drink_current(request):
+    """手元にある一杯(本人用)。?anon_id="""
+    anon_id = request.GET.get("anon_id")
+    if not valid_anon_id(anon_id):
+        return JsonResponse({"error": "anon_id is required"}, status=400)
+    user = get_or_create_guest(anon_id)
+    order = orders.current_order(user)
+    return JsonResponse(_with_crisis({"order": orders.order_to_dict(order)}, order))

@@ -100,6 +100,8 @@ class FireConsumer(AsyncJsonWebsocketConsumer):
 
         # 同じ人の2つ目の接続(再接続・別タブ)のときは、入室の通知を出さない
         if result.new_member:
+            # カウンターで淹れてもらった一杯を持っていれば、輪のみんなに見せる(裏メニューはお冷やに見える)
+            drink = await database_sync_to_async(services.public_drink_of)(self.user)
             await self.channel_layer.group_send(
                 self.group_name,
                 {
@@ -108,6 +110,7 @@ class FireConsumer(AsyncJsonWebsocketConsumer):
                     "user": self.user.name,
                     "user_id": self.user.pk,
                     "count": result.count,
+                    "drink": drink,
                 },
             )
 
@@ -397,6 +400,8 @@ class FireConsumer(AsyncJsonWebsocketConsumer):
                 # 受け取った側が「これは自分の入退室か」を判定できるようにする(AIはNone)
                 "user_id": event.get("user_id"),
                 "count": event.get("count"),
+                # 入ってきた人が持っている飲みもの({name, meaning})。なければ None
+                "drink": event.get("drink"),
             }
         )
 

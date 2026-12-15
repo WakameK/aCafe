@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { drinkApi, type CrisisInfo, type DrinkOrder } from "../../lib/drinkApi";
+import DrinkCounter from "./DrinkCounter";
 import styles from "./page.module.css";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
@@ -26,6 +28,10 @@ type ChatResponse = {
   resources?: CrisisResource[];
   // マスターが調べものをしたときだけ入る
   search?: { query: string; sources: Source[] };
+  // ドリンクを頼んでいるときだけ入る
+  order?: DrinkOrder;
+  // このひとことでドリンクが出来上がったときだけ入る
+  served_line?: string;
 };
 
 // サーバーから来た URL は http(s) のものだけリンクにする
@@ -52,6 +58,8 @@ export default function ChatClient() {
   const [error, setError] = useState<string | null>(null);
   // 一度表示した相談窓口は、そのセッション中は消さない
   const [crisis, setCrisis] = useState<{ message: string; resources: CrisisResource[] } | null>(null);
+  // カウンターで頼んだ一杯(淹れている途中 / 手元にある)
+  const [order, setOrder] = useState<DrinkOrder | null>(null);
 
   const seq = useRef(1);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -62,6 +70,32 @@ export default function ChatClient() {
 
   const push = (role: Message["role"], content: string, sources?: Source[]) =>
     setMessages((prev) => [...prev, { id: seq.current++, role, content, sources }]);
+
+  const showCrisis = (data: CrisisInfo) => {
+    if (data.crisis && data.resources?.length) {
+      setCrisis({ message: data.crisis_message ?? "", resources: data.resources });
+    }
+  };
+
+  // ページを開き直しても、手元の一杯(淹れている途中も)を思い出す
+  useEffect(() => {
+    drinkApi
+      .current()
+      .then((data) => {
+        setOrder(data.order);
+        showCrisis(data);
+      })
+      .catch(() => {
+        // ドリンクが取れなくても、マスターとは話せる
+      });
+  }, []);
+
+  // 頼んだ・待ったときのマスターのひとことを、会話に流す
+  const onDrinkUpdate = (lines: string[], next: DrinkOrder, crisisInfo?: CrisisInfo) => {
+    lines.forEach((line) => push("bot", line));
+    setOrder(next);
+    if (crisisInfo) showCrisis(crisisInfo);
+  };
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -81,14 +115,14 @@ export default function ChatClient() {
       });
       const data: ChatResponse = await res.json().catch(() => ({}));
 
-      if (data.crisis && data.resources?.length) {
-        setCrisis({ message: data.crisis_message ?? "", resources: data.resources });
-      }
+      showCrisis(data);
       if (!res.ok || !data.reply) {
         setError(data.error ?? "マスターに声が届かなかったみたいです。少ししてからもう一度どうぞ。");
         return;
       }
       push("bot", data.reply, data.search?.sources.filter((s) => isHttpUrl(s.url)));
+      if (data.order) setOrder(data.order);
+      if (data.served_line) push("bot", data.served_line);
     } catch {
       setError("サーバーにつながりませんでした。");
     } finally {
@@ -133,6 +167,8 @@ export default function ChatClient() {
           )}
           <div ref={bottomRef} />
         </div>
+
+        <DrinkCounter order={order} onUpdate={onDrinkUpdate} disabled={sending} />
 
         {error && <p className={styles.error}>{error}</p>}
 

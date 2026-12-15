@@ -195,3 +195,67 @@
   font-size: 0.85rem;
   color: #6d4c41;
 }
+
+/* カウンターで頼むドリンク(DrinkCounter) */
+.drinkCounter {
+  padding: 0.75rem 1rem;
+  background: #f5eedf;
+  border-left: 1px solid #ddd;
+  border-right: 1px solid #ddd;
+  color: #5d4e37;
+}
+
+.drinkCounter p {
+  margin: 0 0 0.4rem;
+}
+
+.brewing button,
+.linkButton {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid #8d6e63;
+  border-radius: 999px;
+  background: transparent;
+  color: #5d4e37;
+  cursor: pointer;
+}
+
+.brewing button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.stepCount {
+  margin-left: 0.35rem;
+  font-size: 0.85rem;
+  color: #8d6e63;
+}
+
+.hint {
+  font-size: 0.85rem;
+  color: #8d6e63;
+}
+
+.served a {
+  color: #6d4c41;
+  font-weight: 600;
+}
+
+.menuDetails summary {
+  cursor: pointer;
+  margin-bottom: 0.75rem;
+  color: #6d4c41;
+}
+
+.menuDetails .linkButton {
+  margin-top: 0.75rem;
+}
+
+.drinkError {
+  color: #8d3a2a;
+  font-size: 0.9rem;
+}
+
+/* マスターのひとこと(ドリンクの台詞)は改行を含むので、そのまま見せる */
+.botBubble {
+  white-space: pre-wrap;
+}
