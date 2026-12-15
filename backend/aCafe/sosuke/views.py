@@ -1,9 +1,18 @@
-from django.http import JsonResponse
+import json
+import os
+
+import requests
+from django.conf import settings
+from django.db.models import Avg, Count
+from django.http import HttpResponse, JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from desk.ai_manager import OllamaClient
-from .models import ChatLog, InformationSheet, Users
+from desk.tables import get_or_create_guest
+from . import chat_engine
+from .models import ChatLog, CounterTurn, InformationSheet, Users
 
 SHEET_FIELDS = [
     "severity", "worries", "sleepStatus", "appetiteStatus", "functioning",
@@ -76,3 +85,159 @@ def generate_information_sheet(request, user_id):
         },
         status=201,
     )
+
+
+# ====================================
+# カウンター(マスター聡介)との1対1チャット
+# ====================================
+@csrf_exempt
+@require_http_methods(["GET", "POST", "DELETE"])
+def counter_chat(request):
+    """
+    GET    ?anon_id=...         : 今の会話(ターンごと、採点込み)と最初のひとことを返す
+    POST   {anon_id, message}   : 聡介に話しかける。返答と、確認用に読み・検討も返す
+    DELETE {anon_id}            : 会話をリセットする(文脈は消えるが、採点したターンは残る)
+    """
+    if request.method == "GET":
+        anon_id = request.GET.get("anon_id")
+        body = {}
+    else:
+        try:
+            body = json.loads(request.body or "{}")
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "invalid json"}, status=400)
+        anon_id = body.get("anon_id")
+    if not anon_id:
+        return JsonResponse({"error": "anon_id is required"}, status=400)
+
+    user = get_or_create_guest(anon_id)
+
+    if request.method == "GET":
+        conf = chat_engine.load_settings()
+        turns = CounterTurn.objects.filter(user=user, archived=False)
+        return JsonResponse({
+            "model": conf["model"],
+            "opening_line": conf.get("opening_line", ""),
+            "turns": [chat_engine.turn_to_dict(t) for t in turns],
+        })
+
+    if request.method == "DELETE":
+        ChatLog.objects.filter(user=user).delete()
+        CounterTurn.objects.filter(user=user, archived=False).update(archived=True)
+        return JsonResponse({"ok": True})
+
+    message = (body.get("message") or "").strip()
+    if not message:
+        return JsonResponse({"error": "message is required"}, status=400)
+    if len(message) > 2000:
+        return JsonResponse({"error": "message is too long"}, status=400)
+
+    try:
+        result = chat_engine.talk(user, message)
+    except requests.Timeout:
+        return JsonResponse({"error": "モデルの応答が時間切れになりました"}, status=504)
+    except requests.HTTPError as e:
+        # モデル名の間違い(ollama create していない等)はここに来る
+        return JsonResponse({"error": f"Ollamaエラー: {e.response.text[:300]}"}, status=502)
+    except requests.RequestException as e:
+        return JsonResponse({"error": f"Ollamaに接続できません: {e}"}, status=502)
+
+    return JsonResponse(result, status=201)
+
+
+@csrf_exempt
+@require_http_methods(["PATCH", "POST"])
+def turn_feedback(request, turn_id):
+    """
+    1ターンに採点する。{anon_id, score(1〜5), ideal(模範解答), comment(なぜダメか)}
+    送った項目だけ更新する(点数だけ先に付けて、模範解答はあとから、もOK)。
+    """
+    try:
+        body = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "invalid json"}, status=400)
+
+    try:
+        turn = CounterTurn.objects.select_related("user").get(pk=turn_id)
+    except CounterTurn.DoesNotExist:
+        return JsonResponse({"error": "turn not found"}, status=404)
+    if turn.user.anon_id != body.get("anon_id"):
+        return JsonResponse({"error": "not your turn"}, status=403)
+
+    if "score" in body:
+        score = body["score"]
+        if score is not None:
+            try:
+                score = int(score)
+            except (TypeError, ValueError):
+                return JsonResponse({"error": "score must be 1-5"}, status=400)
+            if not 1 <= score <= 5:
+                return JsonResponse({"error": "score must be 1-5"}, status=400)
+        turn.score = score
+    if "ideal" in body:
+        turn.ideal = (body.get("ideal") or "").strip()
+    if "comment" in body:
+        turn.comment = (body.get("comment") or "").strip()
+    turn.rated_at = timezone.now()
+    turn.save()
+    return JsonResponse(chat_engine.turn_to_dict(turn))
+
+
+def _export_allowed(request):
+    """
+    書き出し・集計は全来談者の会話が見えてしまうので、開発中(DEBUG)か、
+    環境変数 SOSUKE_EXPORT_TOKEN と同じ ?token= が付いているときだけ許可する。
+    """
+    token = os.environ.get("SOSUKE_EXPORT_TOKEN", "")
+    if token:
+        return request.GET.get("token") == token
+    return settings.DEBUG
+
+
+@require_http_methods(["GET"])
+def turns_export(request):
+    """
+    採点したターンを学習用JSONLで書き出す。
+      ?format=sft|dpo|raw   (既定 sft)
+      &min_score=4          sftで「そのまま正解にしてよい」点数の下限 / dpoで「直す必要あり」とみなす上限の境目
+      &model=sosuke-v5      特定モデルの返答だけ
+      &rated_only=1         rawで未採点を除く(既定1)
+    例: http://localhost:8000/api/sosuke/turns/export/?format=sft
+    """
+    if not _export_allowed(request):
+        return JsonResponse({"error": "forbidden"}, status=403)
+    fmt = request.GET.get("format", "sft")
+    if fmt not in ("sft", "dpo", "raw"):
+        return JsonResponse({"error": "format must be sft, dpo or raw"}, status=400)
+    try:
+        min_score = int(request.GET.get("min_score", 4))
+    except ValueError:
+        min_score = 4
+
+    turns = CounterTurn.objects.all()
+    if request.GET.get("model"):
+        turns = turns.filter(model_name=request.GET["model"])
+    if fmt != "raw" or request.GET.get("rated_only", "1") == "1":
+        turns = turns.exclude(score__isnull=True, ideal="")
+
+    lines = [json.dumps(r, ensure_ascii=False) for r in chat_engine.export_records(turns, fmt, min_score)]
+    stamp = timezone.localtime().strftime("%Y%m%d_%H%M")
+    resp = HttpResponse("\n".join(lines) + ("\n" if lines else ""), content_type="application/jsonl; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="sosuke_{fmt}_{stamp}.jsonl"'
+    return resp
+
+
+@require_http_methods(["GET"])
+def turns_stats(request):
+    """モデルごとの平均点・採点数(周回で良くなっているかを見る用)。"""
+    if not _export_allowed(request):
+        return JsonResponse({"error": "forbidden"}, status=403)
+    rows = (
+        CounterTurn.objects.values("model_name")
+        .annotate(turns=Count("id"), rated=Count("score"), avg_score=Avg("score"))
+        .order_by("model_name")
+    )
+    return JsonResponse({"models": [
+        {**r, "avg_score": round(r["avg_score"], 2) if r["avg_score"] is not None else None}
+        for r in rows
+    ]})
