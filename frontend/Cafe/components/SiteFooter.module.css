@@ -34,6 +34,12 @@
   line-height: 1.5;
 }
 
+.credit {
+  margin: 0 0 6px;
+  font-size: 0.7rem;
+  opacity: 0.75;
+}
+
 .copy {
   margin: 0;
   opacity: 0.6;

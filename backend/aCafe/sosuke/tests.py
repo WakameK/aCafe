@@ -396,6 +396,7 @@ class ScoringTests(TestCase):
 # 世界観・時刻・天気(context.py / weather.py)と、system のまとめ方
 # ========================================================================
 from datetime import datetime, timedelta, timezone  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
 
 import requests  # noqa: E402
 
@@ -461,6 +462,47 @@ class WeatherTests(TestCase):
         with mock.patch("sosuke.weather.requests.get") as get:
             self.assertIsNone(sosuke_weather.current_weather())
         get.assert_not_called()
+
+    def jma_data(self):
+        """気象庁の forecast/130000.json と同じ形(今日の日付で作る)。"""
+        jst = ZoneInfo("Asia/Tokyo")
+        today = datetime.now(jst).date().isoformat()
+        tomorrow = (datetime.now(jst) + timedelta(days=1)).date().isoformat()
+        return [{
+            "publishingOffice": "気象庁",
+            "timeSeries": [
+                {"timeDefines": [f"{today}T05:00:00+09:00", f"{tomorrow}T00:00:00+09:00"],
+                 "areas": [{"area": {"name": "東京地方", "code": "130010"},
+                            "weathers": ["雨　夜のはじめ頃　くもり", "晴れ"]}]},
+                {"timeDefines": [f"{today}T12:00:00+09:00", f"{today}T18:00:00+09:00",
+                                 f"{tomorrow}T00:00:00+09:00"],
+                 "areas": [{"area": {"name": "東京地方", "code": "130010"}, "pops": ["50", "30", "10"]}]},
+                {"timeDefines": [f"{today}T00:00:00+09:00", f"{today}T09:00:00+09:00"],
+                 "areas": [{"area": {"name": "東京", "code": "44132"}, "temps": ["4", "11"]}]},
+            ],
+        }]
+
+    def test_jma_is_the_default(self):
+        with mock.patch.dict(os.environ, {"SOSUKE_WEATHER_PROVIDER": "jma"}), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse(self.jma_data())) as get:
+            w = sosuke_weather.current_weather()
+        self.assertIn("jma.go.jp", get.call_args.args[0])
+        self.assertEqual((w["weather"], w["max"], w["min"], w["rain_chance"]), ("雨 夜のはじめ頃 くもり", 11, 4, 50))
+        note = sosuke_weather.weather_note(w)
+        self.assertIn("最高11℃・最低4℃・降水確率50%", note)
+
+    def test_jma_format_change_means_no_weather(self):
+        with mock.patch.dict(os.environ, {"SOSUKE_WEATHER_PROVIDER": "jma"}), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse([{"timeSeries": []}])):
+            self.assertIsNone(sosuke_weather.current_weather())
+
+    def test_commercial_mode_never_calls_open_meteo(self):
+        env = {"SOSUKE_WEATHER_PROVIDER": "open-meteo", "SOSUKE_COMMERCIAL": "1"}
+        with mock.patch.dict(os.environ, env), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse(self.jma_data())) as get:
+            w = sosuke_weather.current_weather()
+        self.assertIn("jma.go.jp", get.call_args.args[0])
+        self.assertEqual(w["source"], "気象庁")
 
 
 @override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5")

@@ -5,7 +5,7 @@
   「---」の行があれば、それより下だけを渡す(上はメモ書き用)。
 - 時刻は、来談者のブラウザの時計(client_time と tz_offset)があればそれを使う。
   無ければ SOSUKE_TIMEZONE(既定 Asia/Tokyo)の今の時刻。
-- 天気は weather.py(お店のある街の天気。取れなければ渡さない)。
+- 天気は weather.py(お店のある街の天気。既定は気象庁。取れなければ渡さない)。
 """
 import os
 from datetime import datetime, timedelta, timezone
