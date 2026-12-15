@@ -123,8 +123,70 @@
 }
 
 .typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: #8d6e63;
   font-style: italic;
+}
+
+/* 返事を考えている間の「・・・」。1つずつ浮かんで、また沈む */
+.typingDots {
+  display: inline-flex;
+  gap: 0.05rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.typingDots span {
+  display: inline-block;
+  animation: typingBounce 1.4s ease-in-out infinite;
+}
+
+.typingDots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typingDots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes typingBounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-0.3em);
+    opacity: 1;
+  }
+}
+
+/* 文字はゆっくり明滅させる(湯気のように) */
+.typingText {
+  font-size: 0.9rem;
+  animation: typingFade 2.4s ease-in-out infinite;
+}
+
+@keyframes typingFade {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 動きを減らす設定の人には、アニメーションを止めて文字だけ見せる */
+@media (prefers-reduced-motion: reduce) {
+  .typingDots span,
+  .typingText {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 .error {

@@ -200,7 +200,17 @@ export default function ChatClient() {
           ))}
           {sending && (
             <div className={`${styles.chatMessage} ${styles.bot}`}>
-              <div className={`${styles.botBubble} ${styles.typing}`}>……</div>
+              <div className={`${styles.botBubble} ${styles.typing}`} role="status">
+                {/* 点が順に浮かぶ「……」。淹れている途中なら、手を動かしながら考えている */}
+                <span className={styles.typingDots} aria-hidden="true">
+                  <span>・</span>
+                  <span>・</span>
+                  <span>・</span>
+                </span>
+                <span className={styles.typingText}>
+                  {order?.status === "brewing" ? "(マスターが手を動かしながら考えている)" : "(マスターが考えている)"}
+                </span>
+              </div>
             </div>
           )}
           <div ref={bottomRef} />
