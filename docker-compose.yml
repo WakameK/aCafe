@@ -18,20 +18,30 @@ services:
     image: ollama/ollama:latest
     container_name: ollama
     restart: unless-stopped
+    environment:
+      # 起動時に「途中までのダウンロード」を消さない。
+      # これが無いと、pull の途中で再起動するたびに0%からやり直しになる。
+      - OLLAMA_NOPRUNE=1
+      # 最後に使ってからモデルをメモリに置いておく時間(既定5分)。最初の返答の待ちを減らす
+      - OLLAMA_KEEP_ALIVE=30m
     volumes:
       - ollama-data:/root/.ollama
       - ./models:/models
+      # 学習済みGGUFと Modelfile.<モデル名> を置く場所(ollama-pull が ollama create する)
+      - ./ollama-models:/ollama-models
     ports:
       - "11434:11434"
     networks:
       - acafe-net
 
   # 起動時に、使うモデルを ollama に入れておく係(入れ終わったら止まる)。
-  # backend/.env の OLLAMA_MODEL(書いていなければ llama3)を入れる。
-  # すでに入っていれば数秒で終わる。初回だけ数GBのダウンロードがあるので時間がかかる。
-  # ほかにも入れたいモデルがあれば、backend/.env に
-  #   OLLAMA_EXTRA_MODELS=モデルA モデルB
-  # のようにスペース区切りで書く。
+  # backend/.env の OLLAMA_MODEL(書いていなければ llama3)と OLLAMA_EXTRA_MODELS を入れる。
+  #   OLLAMA_EXTRA_MODELS=モデルA モデルB   (スペース区切り)
+  # 1つずつ、次の順で確認する:
+  #   1. もう入っている            → 何もしない(ネットにもつながない)
+  #   2. ollama-models/Modelfile.<モデル名> がある → そこから ollama create(自作GGUF用。例: sosuke-v5)
+  #   3. どちらでもない            → ollama.com から pull(初回だけ数GB。途中で止めても続きから再開)
+  # 1つ失敗しても、ほかのモデルの準備は続ける。
   ollama-pull:
     image: ollama/ollama:latest
     container_name: ollama-pull
@@ -39,12 +49,26 @@ services:
     command:
       - |
         until ollama list > /dev/null 2>&1; do echo "ollama の起動を待っています…"; sleep 2; done
-        for m in $${OLLAMA_MODEL:-llama3} $${OLLAMA_EXTRA_MODELS}; do echo "モデル $$m を確認・取得します"; ollama pull "$$m" || exit 1; done
+        failed=""
+        for m in $${OLLAMA_MODEL:-llama3} $${OLLAMA_EXTRA_MODELS}; do
+          if ollama show "$$m" > /dev/null 2>&1; then
+            echo "モデル $$m は入っています"
+          elif [ -f "/ollama-models/Modelfile.$$m" ]; then
+            echo "モデル $$m を ollama-models/Modelfile.$$m から作ります"
+            (cd /ollama-models && ollama create "$$m" -f "Modelfile.$$m") || failed="$$failed $$m"
+          else
+            echo "モデル $$m をダウンロードします(初回だけ時間がかかります)"
+            ollama pull "$$m" || failed="$$failed $$m"
+          fi
+        done
+        if [ -n "$$failed" ]; then echo "準備できなかったモデル:$$failed"; exit 1; fi
         echo "モデルの準備ができました"
     env_file:
       - ./backend/.env
     environment:
       - OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - ./ollama-models:/ollama-models
     depends_on:
       ollama:
         condition: service_started
