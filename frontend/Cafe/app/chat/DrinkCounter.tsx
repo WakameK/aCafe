@@ -1,31 +1,57 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import DrinkMenuList from "../../components/DrinkMenuList";
-import type { Drink, DrinkOrder } from "../../lib/drinkApi";
+import { drinkApi, type CrisisInfo, type Drink, type DrinkMenu, type DrinkOrder } from "../../lib/drinkApi";
 import styles from "./page.module.css";
-import type { DrinkActions } from "./useDrinkActions";
 
 type Props = {
   order: DrinkOrder | null;
-  actions: DrinkActions;
+  // 頼んだ・待ったときのマスターのひとことと、新しい注文の状態を親(ChatClient)に渡す
+  onUpdate: (lines: string[], order: DrinkOrder, crisis?: CrisisInfo) => void;
   disabled?: boolean; // マスターが返事を考えている間は押せないようにする
 };
 
-/**
- * チャットのすぐ下に出す、手元の一杯の様子(淹れている途中 / 出来上がり)。
- * 広い画面ではメニューは左の黒板(MenuBoard)に出すので、ここでは狭い画面のときだけ
- * 「メニューを見る」を出す(最初は閉じておき、チャットを押し下げないようにする)。
- */
-export default function DrinkCounter({ order, actions, disabled }: Props) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const locked = actions.busy || !!disabled;
-  const brewing = order?.status === "brewing";
+export default function DrinkCounter({ order, onUpdate, disabled }: Props) {
+  const [menu, setMenu] = useState<DrinkMenu | null>(null);
+  const [showMenu, setShowMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const orderFromList = async (drink: Drink, straw?: boolean) => {
-    if (await actions.placeOrder(drink, straw)) setMenuOpen(false);
+  useEffect(() => {
+    drinkApi.menu().then(setMenu).catch(() => setError("メニューを取りに行けませんでした。"));
+  }, []);
+
+  const placeOrder = async (drink: Drink, straw?: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await drinkApi.order(drink.id, straw);
+      onUpdate([data.line], data.order, data);
+      setShowMenu(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "注文できませんでした。");
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const wait = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await drinkApi.wait();
+      onUpdate(data.lines, data.order);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "うまくいきませんでした。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const locked = busy || !!disabled;
+  const brewing = order?.status === "brewing";
 
   return (
     <div className={styles.drinkCounter}>
@@ -38,13 +64,13 @@ export default function DrinkCounter({ order, actions, disabled }: Props) {
             </span>
           </p>
           <p className={styles.hint}>話しかけても、黙って待っていても、少しずつ出来上がります。</p>
-          <button type="button" onClick={actions.wait} disabled={locked}>
+          <button type="button" onClick={wait} disabled={locked}>
             黙って待つ
           </button>
         </div>
       )}
 
-      {order?.status === "served" && (
+      {order?.status === "served" && !showMenu && (
         <div className={styles.served}>
           {order.secret ? (
             // 裏メニューは焚火へ送り出さない。本人が席を立つまで、マスターはここにいる
@@ -60,25 +86,25 @@ export default function DrinkCounter({ order, actions, disabled }: Props) {
               )}
             </p>
           )}
+          <button type="button" className={styles.linkButton} onClick={() => setShowMenu(true)}>
+            ほかのものを頼む
+          </button>
         </div>
       )}
 
-      {/* 狭い画面だけ: 黒板の代わりの、たためるメニュー */}
-      {!brewing && actions.menu && (
-        <details
-          className={`${styles.menuDetails} ${styles.narrowOnly}`}
-          open={menuOpen}
-          onToggle={(e) => setMenuOpen(e.currentTarget.open)}
-        >
-          <summary>{order ? "ほかのものを頼む" : "メニューを見る"}</summary>
-          <DrinkMenuList menu={actions.menu} onOrder={orderFromList} disabled={locked} />
+      {(!order || showMenu) && !brewing && menu && (
+        <details className={styles.menuDetails} open>
+          <summary>メニューを見る</summary>
+          <DrinkMenuList menu={menu} onOrder={placeOrder} disabled={locked} />
+          {order && (
+            <button type="button" className={styles.linkButton} onClick={() => setShowMenu(false)}>
+              やっぱりいい
+            </button>
+          )}
         </details>
       )}
 
-      {/* 広い画面: メニューは左の黒板にある */}
-      {!brewing && !order && <p className={`${styles.hint} ${styles.wideOnly}`}>← 左の黒板から、飲みものを頼めます。</p>}
-
-      {actions.error && <p className={styles.drinkError}>{actions.error}</p>}
+      {error && <p className={styles.drinkError}>{error}</p>}
     </div>
   );
 }

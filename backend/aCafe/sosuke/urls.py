@@ -9,7 +9,4 @@ urlpatterns = [
     path("drinks/order/", views.drink_order, name="sosuke-drink-order"),
     path("drinks/wait/", views.drink_wait, name="sosuke-drink-wait"),
     path("drinks/current/", views.drink_current, name="sosuke-drink-current"),
-    path("turns/<int:turn_id>/feedback/", views.turn_feedback, name="sosuke-turn-feedback"),
-    path("turns/export/", views.turns_export, name="sosuke-turns-export"),
-    path("turns/stats/", views.turns_stats, name="sosuke-turns-stats"),
 ]

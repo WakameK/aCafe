@@ -107,33 +107,3 @@ class DrinkOrder(models.Model):
 
     def __str__(self):
         return f"{self.user_id} - {self.drink_id} ({self.status})"
-
-
-# ========================================================================
-# カウンター(聡介)との1往復の記録 + 採点
-#   モデルに送った内容・生出力・自分が付けた点数/模範解答/ダメ出しをまとめて持つ。
-#   ここから書き出したJSONLを次の学習に使う(採点→学習→新モデルで会話→採点…の周回)。
-#   Ollama が答えたときだけ記録する(mock の返答は学習に使わない)。
-# ========================================================================
-class CounterTurn(models.Model):
-    user = models.ForeignKey(Users, on_delete=models.CASCADE, related_name="counter_turns")
-    model_name = models.CharField(max_length=100)       # どのモデルの返答か(sosuke-v5など)
-    messages = models.JSONField()                       # モデルに送ったmessages(system・履歴・調べものメモ込み)
-    user_message = models.TextField()                   # このターンの来談者の発言
-    raw = models.TextField()                            # モデルの生出力(読み・検討・返答込み)
-    reading = models.TextField(blank=True, default="")
-    deliberation = models.TextField(blank=True, default="")
-    reply = models.TextField(blank=True, default="")
-    crisis = models.BooleanField(default=False)         # 希死念慮がうかがえたターンか
-    drink_id = models.CharField(max_length=30, blank=True, default="")  # そのとき頼んでいたドリンク
-    score = models.PositiveSmallIntegerField(null=True, blank=True)     # 1〜5。未採点はnull
-    ideal = models.TextField(blank=True, default="")    # 模範解答(生出力と同じ三層の形で書く)
-    comment = models.TextField(blank=True, default="")  # なぜダメか/なぜ良いか
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    rated_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["created_at", "id"]
-
-    def __str__(self):
-        return f"{self.model_name} #{self.pk} score={self.score}"
