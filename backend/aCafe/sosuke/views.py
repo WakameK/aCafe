@@ -95,6 +95,8 @@ def generate_information_sheet(request, user_id):
 def chat(request):
     """
     マスター(聡介)との1対1チャット。
+    まず一杯頼んでから話す(SOSUKE_REQUIRE_ORDER)。頼んでいなければ 409 と need_order=true を返す。
+    ただし希死念慮がうかがえる発言は、頼んでいなくても受け止めて返事をする。
     ユーザーの発言に希死念慮・自殺念慮がうかがえる場合は crisis=true と相談窓口の一覧を返し、
     フロント側でチャット窓の下に表示する。判定はAIではなくキーワード照合で行う(crisis.py)。
     """
@@ -117,6 +119,14 @@ def chat(request):
     order = orders.current_order(user)
     secret = order is not None and drinks.is_secret(order.drink_id)
     crisis = detect_suicidal_ideation(message) or secret
+
+    # まず一杯頼んでから話す。ただし、つらさがうかがえる言葉は、頼んでいなくても必ず受け止める
+    if order is None and not crisis and getattr(settings, "SOSUKE_REQUIRE_ORDER", True):
+        return JsonResponse(
+            {"error": "まずは黒板から一杯どうぞ。話は、それを淹れながら聞きます。", "need_order": True,
+             "crisis": False},
+            status=409,
+        )
 
     history = list(ChatLog.objects.filter(user=user).order_by("-created_at")[:12])[::-1]
     ChatLog.objects.create(user=user, role="user", message=message)

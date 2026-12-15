@@ -41,6 +41,8 @@ type ChatResponse = {
   served_line?: string;
   // Ollama が答えたときだけ入る(採点用の1往復の記録)
   turn?: Turn;
+  // まだ何も頼んでいないとき(まず一杯頼んでから話す)
+  need_order?: boolean;
 };
 
 // サーバーから来た URL は http(s) のものだけリンクにする
@@ -119,6 +121,7 @@ export default function ChatClient() {
     const text = draft.trim();
     if (!text || sending) return;
 
+    const userMessageId = seq.current;
     push("user", text);
     setDraft("");
     setSending(true);
@@ -139,6 +142,14 @@ export default function ChatClient() {
       const data: ChatResponse = await res.json().catch(() => ({}));
 
       showCrisis(data);
+      if (data.need_order) {
+        // 頼む前に話しかけたとき: 発言は取り下げて入力欄に戻し、マスターが一杯をすすめる
+        setMessages((prev) => prev.filter((m) => m.id !== userMessageId));
+        setDraft(text);
+        setOrder(null);
+        push("bot", data.error ?? "まずは一杯どうぞ。");
+        return;
+      }
       if (!res.ok || !data.reply) {
         setError(data.error ?? "マスターに声が届かなかったみたいです。少ししてからもう一度どうぞ。");
         return;
@@ -229,7 +240,7 @@ export default function ChatClient() {
         <form className={styles.chatInputArea} onSubmit={send}>
           <input
             type="text"
-            placeholder="マスターに話しかける..."
+            placeholder={order ? "マスターに話しかける..." : "まずは一杯頼んでから、話しかけてください"}
             value={draft}
             maxLength={2000}
             onChange={(e) => setDraft(e.target.value)}

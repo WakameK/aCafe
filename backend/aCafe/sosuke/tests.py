@@ -23,7 +23,7 @@ class CrisisDetectionTests(TestCase):
                 self.assertFalse(detect_suicidal_ideation(text))
 
 
-@override_settings(SOSUKE_AI_PROVIDER="mock")
+@override_settings(SOSUKE_AI_PROVIDER="mock", SOSUKE_REQUIRE_ORDER=False)
 class ChatViewTests(TestCase):
     def post(self, body):
         return self.client.post("/api/sosuke/chat/", data=json.dumps(body), content_type="application/json")
@@ -48,7 +48,8 @@ class ChatViewTests(TestCase):
         self.assertEqual(self.post({"anon_id": "a"}).status_code, 400)
 
 
-@override_settings(SOSUKE_AI_PROVIDER="auto", OLLAMA_HOST="http://127.0.0.1:1", SOSUKE_TIMEOUT=2)
+@override_settings(SOSUKE_AI_PROVIDER="auto", OLLAMA_HOST="http://127.0.0.1:1", SOSUKE_TIMEOUT=2,
+                   SOSUKE_REQUIRE_ORDER=False)
 class AutoFallbackTests(TestCase):
     def test_falls_back_to_mock_when_ollama_is_down(self):
         res = self.client.post(
@@ -124,7 +125,7 @@ class WebSearchTests(TestCase):
         get.assert_not_called()
 
 
-@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="searxng", SOSUKE_MODEL="")
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="searxng", SOSUKE_MODEL="", SOSUKE_REQUIRE_ORDER=False)
 class SosukeSearchFlowTests(TestCase):
     def post(self, message):
         return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": "s", "message": message}),
@@ -327,7 +328,8 @@ class SplitLayersTests(TestCase):
         self.assertEqual((out["reading"], out["reply"]), ("a", "b"))
 
 
-@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5", DEBUG=True)
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5", DEBUG=True,
+                   SOSUKE_REQUIRE_ORDER=False)
 class ScoringTests(TestCase):
     ANON = "scorer001"
 
@@ -505,7 +507,8 @@ class WeatherTests(TestCase):
         self.assertEqual(w["source"], "気象庁")
 
 
-@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5")
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5",
+                   SOSUKE_REQUIRE_ORDER=False)
 class SystemPromptTests(TestCase):
     def post(self, body):
         return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": "sys001", **body}),
@@ -536,3 +539,33 @@ class SystemPromptTests(TestCase):
         data = self.client.get("/api/sosuke/turns/choices/").json()
         self.assertIn("感情の反射", data["techniques"])
         self.assertTrue(all(not c.startswith("#") for c in data["intents"]))
+
+
+# ========================================================================
+# まず一杯頼んでから話す(SOSUKE_REQUIRE_ORDER)
+# ========================================================================
+@override_settings(SOSUKE_AI_PROVIDER="mock", SOSUKE_REQUIRE_ORDER=True)
+class OrderRequiredTests(TestCase):
+    ANON = "orderfirst01"
+
+    def chat(self, message):
+        return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": self.ANON, "message": message}),
+                                content_type="application/json")
+
+    def test_cannot_talk_before_ordering(self):
+        res = self.chat("こんにちは")
+        self.assertEqual(res.status_code, 409)
+        self.assertTrue(res.json()["need_order"])
+        self.assertFalse(ChatLog.objects.exists())
+
+    def test_can_talk_after_ordering(self):
+        self.client.post("/api/sosuke/drinks/order/", data=json.dumps({"anon_id": self.ANON, "drink_id": "coffee"}),
+                         content_type="application/json")
+        self.assertEqual(self.chat("こんにちは").status_code, 200)
+
+    def test_crisis_is_heard_even_without_an_order(self):
+        res = self.chat("もう消えたい")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["reply"])
+        self.assertTrue(data["resources"])

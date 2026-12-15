@@ -155,6 +155,8 @@ SOSUKE_AI_PROVIDER = os.environ.get("SOSUKE_AI_PROVIDER", "auto")
 # 専用モデル名(例: kuma-counselor-v1)。空なら OLLAMA_MODEL に簡易の人格プロンプトを付けて使う。
 SOSUKE_MODEL = os.environ.get("SOSUKE_MODEL", "")
 SOSUKE_TIMEOUT = int(os.environ.get("SOSUKE_TIMEOUT", "120"))
+# カウンターでは、まず一杯頼んでから話す(淹れる工程 = 話せる長さ)。0 にすると頼まなくても話せる
+SOSUKE_REQUIRE_ORDER = os.environ.get("SOSUKE_REQUIRE_ORDER", "1").lower() in {"1", "true", "yes", "on"}
 
 # マスターの調べもの(sosuke/search.py)。docker-compose の searxng サービスを使う。
 # WEB_SEARCH_PROVIDER: searxng(デフォルト) / off(検索しない)

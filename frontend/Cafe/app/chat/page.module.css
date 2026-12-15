@@ -509,3 +509,13 @@
 .chip:hover {
   background: #f3e6cf;
 }
+
+/* まだ何も頼んでいないときの案内(まず一杯頼んでから話す) */
+.orderFirst {
+  margin: 0 0 0.5rem !important;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #c5a572;
+  background: #fffaf2;
+  font-size: 0.9rem;
+  color: #5d4e37;
+}
