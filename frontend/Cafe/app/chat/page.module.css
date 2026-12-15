@@ -259,3 +259,155 @@
 .botBubble {
   white-space: pre-wrap;
 }
+
+/* ===== 開発用:頭の中(読み・検討)と採点 ===== */
+.devBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+  color: #5d4037;
+  background: #efe6d6;
+  border-left: 1px solid #ddd;
+  border-right: 1px solid #ddd;
+}
+
+.devBar a {
+  margin-left: auto;
+  color: #5d4037;
+}
+
+/* 採点欄を付けた返答は、吹き出しの下に採点欄を縦に並べる */
+.withScore {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.scorePanel {
+  width: 100%;
+  max-width: 70%;
+  font-size: 0.8rem;
+  color: #5d4037;
+}
+
+.thought {
+  margin-bottom: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  background: #f1ebe0;
+  border: 1px dashed #c5a572;
+  border-radius: 8px;
+  color: #6d5d4b;
+}
+
+.thought p {
+  margin: 0.2rem 0;
+}
+
+.thought b {
+  margin-right: 0.4rem;
+  color: #8d6e63;
+}
+
+.scoreRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.scoreRow button {
+  min-width: 2.2rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #c5a572;
+  border-radius: 4px;
+  background: #fffaf2;
+  color: #5d4037;
+  cursor: pointer;
+}
+
+.scoreRow .scoreOn {
+  background: #8d6e63;
+  border-color: #8d6e63;
+  color: #fff;
+}
+
+.scoreRow .fixButton {
+  margin-left: 0.3rem;
+}
+
+.scoreStatus {
+  color: #8d7b68;
+}
+
+.fixArea {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.6rem;
+  background: #f1ebe0;
+  border-radius: 8px;
+}
+
+.fixArea label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.fixArea textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.4rem;
+  border: 1px solid #c5a572;
+  border-radius: 4px;
+  resize: vertical;
+}
+
+.fixActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.fixActions button {
+  padding: 0.3rem 0.9rem;
+  border: 1px solid #a68a64;
+  border-radius: 4px;
+  background: #fffaf2;
+  cursor: pointer;
+}
+
+.fixActions button:last-child {
+  background: #8d6e63;
+  border-color: #8d6e63;
+  color: #fff;
+}
+
+/* スマホでは吹き出しと採点欄を広めに */
+@media (max-width: 600px) {
+  .withScore .botBubble,
+  .scorePanel {
+    max-width: 92%;
+  }
+}
+
+/* 広い画面ではメニューを左の黒板(MenuBoard)に出すので、
+   チャット下のたためるメニューは狭い画面だけにする(CafeShell の aside と同じ 1100px で切り替え) */
+.wideOnly {
+  display: none;
+}
+
+@media (min-width: 1100px) {
+  .narrowOnly {
+    display: none;
+  }
+
+  .wideOnly {
+    display: block;
+  }
+}

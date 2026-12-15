@@ -8,3 +8,6 @@ __pycache__/
 /staticfiles/
 
 /models
+
+# 学習済みモデル本体(数GBあるのでGitに入れない。Hugging Faceから取ってくる)
+ollama-models/*.gguf

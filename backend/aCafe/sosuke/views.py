@@ -1,15 +1,19 @@
 import json
+import os
 
-from django.http import JsonResponse
+from django.conf import settings
+from django.db.models import Avg, Count
+from django.http import HttpResponse, JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from desk.ai_manager import OllamaClient
 from desk.services import get_or_create_guest, valid_anon_id
-from . import drinks, orders
+from . import drinks, orders, scoring
 from .ai import generate_sosuke_reply
 from .crisis import CRISIS_MESSAGE, CRISIS_RESOURCES, detect_suicidal_ideation
-from .models import ChatLog, InformationSheet, Users
+from .models import ChatLog, CounterTurn, InformationSheet, Users
 
 MAX_MESSAGE_LENGTH = 2000
 
@@ -117,9 +121,10 @@ def chat(request):
     history = list(ChatLog.objects.filter(user=user).order_by("-created_at")[:12])[::-1]
     ChatLog.objects.create(user=user, role="user", message=message)
 
+    trace = {}
     try:
         reply, provider, search_info = generate_sosuke_reply(
-            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order)
+            history, message, crisis=crisis, extra_instruction=drinks.ai_instruction(order), trace=trace
         )
     except Exception:
         # AIが落ちていても、窓口の案内だけは必ず返す
@@ -131,6 +136,11 @@ def chat(request):
     ChatLog.objects.create(user=user, role="sosuke", message=reply)
 
     payload = {"reply": reply, "provider": provider, "crisis": crisis}
+    # Ollama が答えたときだけ、採点用に1往復を記録する(mock の返答は学習に使わない)
+    if provider == "ollama" and trace:
+        turn = scoring.record_turn(user, trace, message, crisis=crisis,
+                                   drink_id=order.drink_id if order is not None else "")
+        payload["turn"] = scoring.turn_to_dict(turn)
     # 淹れている途中なら、1回話すごとに工程が1つ進む
     if order is not None:
         if orders.advance(order):
@@ -232,3 +242,84 @@ def drink_current(request):
     user = get_or_create_guest(anon_id)
     order = orders.current_order(user)
     return JsonResponse(_with_crisis({"order": orders.order_to_dict(order)}, order))
+
+
+# ========================================================================
+# 採点と学習用の書き出し(中身は scoring.py)
+# ========================================================================
+
+@csrf_exempt
+@require_http_methods(["PATCH", "POST"])
+def turn_feedback(request, turn_id):
+    """
+    1往復に採点する。body: {anon_id, score(1〜5), ideal(模範解答), comment(なぜダメか)}
+    送った項目だけ更新する。本人(同じ anon_id)のターンだけ採点できる。
+    """
+    body = _body(request)
+    if body is None:
+        return JsonResponse({"error": "invalid json"}, status=400)
+    try:
+        turn = CounterTurn.objects.select_related("user").get(pk=turn_id)
+    except CounterTurn.DoesNotExist:
+        return JsonResponse({"error": "turn not found"}, status=404)
+    if not body.get("anon_id") or turn.user.anon_id != body.get("anon_id"):
+        return JsonResponse({"error": "not your turn"}, status=403)
+    try:
+        scoring.apply_feedback(turn, body)
+    except scoring.FeedbackError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    return JsonResponse(scoring.turn_to_dict(turn))
+
+
+def _export_allowed(request):
+    """
+    書き出し・集計は全員の会話が見えてしまうので、開発中(DEBUG)か、
+    環境変数 SOSUKE_EXPORT_TOKEN と同じ ?token= が付いているときだけ許可する。
+    """
+    token = os.environ.get("SOSUKE_EXPORT_TOKEN", "")
+    if token:
+        return request.GET.get("token") == token
+    return settings.DEBUG
+
+
+@require_http_methods(["GET"])
+def turns_export(request):
+    """
+    採点したターンを学習用JSONLで書き出す。
+      ?format=sft|dpo|raw   (既定 sft)
+      &min_score=4          sftで「そのまま正解にしてよい」点数の下限 / dpoで「直す必要あり」の境目
+      &model=sosuke-v5      特定モデルの返答だけ
+    例: http://localhost:8000/api/sosuke/turns/export/?format=dpo
+    """
+    if not _export_allowed(request):
+        return JsonResponse({"error": "forbidden"}, status=403)
+    fmt = request.GET.get("format", "sft")
+    if fmt not in scoring.FORMATS:
+        return JsonResponse({"error": "format must be sft, dpo or raw"}, status=400)
+    try:
+        min_score = int(request.GET.get("min_score", 4))
+    except ValueError:
+        min_score = 4
+
+    turns = scoring.rated_turns(request.GET.get("model"))
+    lines = [json.dumps(r, ensure_ascii=False) for r in scoring.export_records(turns, fmt, min_score)]
+    stamp = timezone.localtime().strftime("%Y%m%d_%H%M")
+    resp = HttpResponse("\n".join(lines) + ("\n" if lines else ""), content_type="application/jsonl; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="sosuke_{fmt}_{stamp}.jsonl"'
+    return resp
+
+
+@require_http_methods(["GET"])
+def turns_stats(request):
+    """モデルごとの平均点・採点数(周回で良くなっているかを見る用)。"""
+    if not _export_allowed(request):
+        return JsonResponse({"error": "forbidden"}, status=403)
+    rows = (
+        CounterTurn.objects.values("model_name")
+        .annotate(turns=Count("id"), rated=Count("score"), avg_score=Avg("score"))
+        .order_by("model_name")
+    )
+    return JsonResponse({"models": [
+        {**r, "avg_score": round(r["avg_score"], 2) if r["avg_score"] is not None else None}
+        for r in rows
+    ]})
