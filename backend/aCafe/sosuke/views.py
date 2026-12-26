@@ -12,7 +12,7 @@ from desk.services import get_or_create_guest, valid_anon_id
 from . import drinks, orders, scoring
 from .ai import generate_sosuke_reply
 from .crisis import CRISIS_MESSAGE, CRISIS_RESOURCES, detect_suicidal_ideation
-from .models import ChatLog, CounterTurn
+from .models import ChatLog, CounterTurn, Users  # noqa: F401 (Users は #12 の会話リセットで使う)
 
 MAX_MESSAGE_LENGTH = 2000
 
