@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import views
+from . import sheet_views, views
 
 urlpatterns = [
     path("chat/", views.chat, name="sosuke-chat"),
-    path("users/<int:user_id>/information-sheet/", views.generate_information_sheet, name="sosuke-info-sheet"),
+    path("sheets/", sheet_views.sheets, name="sosuke-sheets"),
+    path("sheets/<int:sheet_id>/", sheet_views.sheet_detail, name="sosuke-sheet"),
+    path("sheets/<int:sheet_id>/stamp/", sheet_views.sheet_stamp, name="sosuke-sheet-stamp"),
+    path("sheets/<int:sheet_id>/pdf/", sheet_views.sheet_pdf_download, name="sosuke-sheet-pdf"),
     path("drinks/", views.drink_menu, name="sosuke-drinks"),
     path("drinks/order/", views.drink_order, name="sosuke-drink-order"),
     path("drinks/wait/", views.drink_wait, name="sosuke-drink-wait"),
