@@ -167,6 +167,19 @@ SEARCH_DECISION_MODEL = os.environ.get("SEARCH_DECISION_MODEL", "")
 SEARCH_DECISION_TIMEOUT = int(os.environ.get("SEARCH_DECISION_TIMEOUT", "30"))
 
 # ===============================================
+# 情報提供書 (sosuke/info_sheet.py・sosuke/sheet_pdf.py)
+# ===============================================
+# まとめに使うモデル。空なら OLLAMA_MODEL(聡介の専用モデルは三層で答えるので、まとめには使わない)
+INFO_SHEET_MODEL = os.environ.get("INFO_SHEET_MODEL", "")
+INFO_SHEET_NUM_CTX = int(os.environ.get("INFO_SHEET_NUM_CTX", "8192"))
+# 下書き1通にかけてよい合計時間(秒)。間に合わなかった分は古い会話から読み飛ばす
+INFO_SHEET_TIMEOUT = int(os.environ.get("INFO_SHEET_TIMEOUT", "300"))
+# PDFに埋め込む日本語フォント(TrueType)。Dockerfile で入れている IPAexゴシック
+INFO_SHEET_FONT = os.environ.get(
+    "INFO_SHEET_FONT", "/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf"
+)
+
+# ===============================================
 # CORS / CSRF (Next.jsフロントエンドとの通信用)
 # ===============================================
 # 開発中はフロントのオリジンを明示的に許可する。本番では実際のドメインに差し替える。

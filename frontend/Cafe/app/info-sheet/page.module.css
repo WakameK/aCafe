@@ -1,0 +1,317 @@
+.wrap {
+  display: grid;
+  gap: 1.5rem;
+  color: #3e2723;
+  line-height: 1.7;
+}
+
+.wrap button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.wrap button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.wrap button:focus-visible,
+.wrap summary:focus-visible,
+.wrap textarea:focus-visible,
+.wrap input:focus-visible {
+  outline: 3px solid #8d5a2b;
+  outline-offset: 2px;
+}
+
+.card,
+.editor {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.lead {
+  margin: 0;
+}
+
+.heading {
+  margin: 0 0 0.5rem;
+}
+
+.note {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  background: #efe5cd;
+  border-radius: 6px;
+}
+
+.error {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  color: #8a2b1d;
+  background: #fbeae4;
+  border-radius: 6px;
+}
+
+.primary {
+  width: fit-content;
+  padding: 0.8rem 1.4rem;
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  background: #6d4c41;
+  font-weight: 600;
+}
+
+.secondary {
+  width: fit-content;
+  padding: 0.75rem 1.2rem;
+  border: 2px solid #a68a64;
+  border-radius: 6px;
+  color: #3e2723;
+  background: transparent;
+}
+
+.link {
+  padding: 0.4rem 0;
+  border: none;
+  color: #5d3a1a;
+  background: none;
+  text-decoration: underline;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* 期間・困り度の選択ボタン */
+.periods,
+.severity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.periods button,
+.severity button {
+  padding: 0.55rem 1rem;
+  border: 2px solid #c5a572;
+  border-radius: 999px;
+  color: #3e2723;
+  background: #fffdf7;
+}
+
+.periods button[aria-pressed="true"],
+.severity button[aria-pressed="true"] {
+  color: #fff;
+  background: #6d4c41;
+  border-color: #6d4c41;
+}
+
+.list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border: 1px solid #d8c7a0;
+  border-radius: 6px;
+  color: inherit;
+  background: #fffdf7;
+}
+
+/* 書き直す欄 */
+.fieldBlock {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.fieldLabel {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.fieldLabel > span {
+  font-weight: 600;
+}
+
+.fieldLabel textarea,
+.fieldLabel input {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: 2px solid #d8c7a0;
+  border-radius: 6px;
+  color: inherit;
+  background: #fffdf7;
+  font: inherit;
+  resize: vertical;
+  field-sizing: content; /* 対応ブラウザでは、書いた分だけ欄が伸びる */
+}
+
+.quotes,
+.bear ul {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quotes label,
+.bear label,
+.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.quotes {
+  color: #6b5a4c;
+  font-size: 0.92rem;
+}
+
+.bear small,
+.check small {
+  display: block;
+  color: #6b5a4c;
+}
+
+.more summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.more > div {
+  margin-top: 1rem;
+}
+
+.bear {
+  padding: 1rem 1.2rem;
+  background: #efe5cd;
+  border-radius: 8px;
+}
+
+.bear h3,
+.bear p {
+  margin: 0 0 0.5rem;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid #d8c7a0;
+  border-radius: 6px;
+}
+
+.choice legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.choice p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+/* 相談窓口 */
+.crisis {
+  padding: 1rem 1.2rem;
+  background: #fffdf7;
+  border: 2px solid #c5a572;
+  border-radius: 8px;
+}
+
+.crisis h3,
+.crisis p {
+  margin: 0 0 0.6rem;
+}
+
+.crisis ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crisis li {
+  display: grid;
+  align-content: start;
+  padding: 0.6rem 0.8rem;
+  background: #f5eedf;
+  border-radius: 6px;
+}
+
+.crisis a,
+.crisis li > span {
+  color: #5d3a1a;
+  font-weight: 600;
+}
+
+/* 手形 */
+.stamped {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 2rem 1rem;
+  text-align: center;
+  background: #fffdf7;
+  border: 1px solid #d8c7a0;
+  border-radius: 8px;
+}
+
+.stamped p {
+  margin: 0;
+}
+
+.stamped .actions {
+  justify-content: center;
+}
+
+.paw {
+  width: 150px;
+  fill: #a63d2f;
+  transform: rotate(-8deg);
+}
+
+.pawPressed {
+  animation: press 0.7s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+
+@keyframes press {
+  0% {
+    opacity: 0;
+    transform: rotate(-16deg) scale(2.2);
+  }
+  55% {
+    opacity: 1;
+    transform: rotate(-8deg) scale(0.92);
+  }
+  100% {
+    transform: rotate(-8deg) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pawPressed {
+    animation: none;
+  }
+}

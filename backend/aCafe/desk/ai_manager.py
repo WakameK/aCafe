@@ -27,23 +27,26 @@ class OllamaClient:
         self.base_url = base_url or settings.OLLAMA_HOST
         self.model = model or settings.OLLAMA_MODEL
 
-    def chat(self, messages, temperature=0.7, timeout=60):
-        resp = requests.post(
-            f"{self.base_url}/api/chat",
-            json={
-                "model": self.model,
-                "messages": messages,
-                "stream": False,
-                "options": {"temperature": temperature},
-            },
-            timeout=timeout,
-        )
+    def chat(self, messages, temperature=0.7, timeout=60, num_ctx=None, response_format=None):
+        """num_ctx: 一度に読める長さ(長い会話を渡すとき用)。response_format: "json" でJSONだけを返させる。"""
+        options = {"temperature": temperature}
+        if num_ctx:
+            options["num_ctx"] = num_ctx
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "options": options,
+        }
+        if response_format:
+            payload["format"] = response_format
+        resp = requests.post(f"{self.base_url}/api/chat", json=payload, timeout=timeout)
         resp.raise_for_status()
         return resp.json()["message"]["content"]
 
-    def chat_json(self, messages, temperature=0.7, timeout=60):
+    def chat_json(self, messages, temperature=0.7, timeout=60, **kwargs):
         """応答からJSONオブジェクトだけを抜き出す。パース失敗時は空dict。"""
-        raw = self.chat(messages, temperature=temperature, timeout=timeout)
+        raw = self.chat(messages, temperature=temperature, timeout=timeout, **kwargs)
         match = re.search(r"\{.*\}", raw, re.S)
         if not match:
             return {}, raw

@@ -6,3 +6,4 @@ redis
 requests
 asgiref
 django-cors-headers
+reportlab

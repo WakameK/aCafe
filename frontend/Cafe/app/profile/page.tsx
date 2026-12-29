@@ -1,3 +1,4 @@
+import Link from "next/link";
 import CafeShell from "../../components/CafeShell";
 import ProfileForm from "./ProfileForm";
 import styles from "./page.module.css";
@@ -15,6 +16,14 @@ export default function ProfilePage() {
         <button type="button" className={styles.secondaryButton}>
           チャット履歴をダウンロード
         </button>
+      </section>
+
+      <section className={styles.section}>
+        <h3>くまの情報提供書</h3>
+        <p>マスターと話したことを、診察に持っていけるメモにまとめます。</p>
+        <Link href="/info-sheet" className={styles.linkButton}>
+          情報提供書を作る・見返す
+        </Link>
       </section>
     </CafeShell>
   );
