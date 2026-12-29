@@ -1,11 +1,17 @@
 "use client";
 
-// 画面の右下でふわふわ浮いている、意思をもったマリモ。
-// - 撫でる(マウスでなでる / 指でこする) → 目を細めて毛がふわっと立つ
-// - クリック / タップ → 小さなメニュー(撫でる・光をあげる・寝かせる)
-// - しばらくほっとかれる → 床に降りて「待ってる」。弱ったり死んだりはしない
-// - 久しぶりに来る → 床から跳ね上がって喜ぶ(来なかった期間が長いほど大きく喜ぶ)
-// - signalMarimo("sad") を受け取る → そばに降りてきて寄り添う
+// トップページの店内画像の端っこで、勝手にのんびりしているマリモ。
+// 昔のFlashサイトの隠しボタンみたいに「なんかいるな」→「クリックしたら懐いた」くらいの距離感。
+//
+// のんびり中(lazy):
+//   ころころ転がる / うとうと昼寝 / 泡をぷくぷく / 窓の外をぼんやり眺める、を気ままに繰り返す。
+//   こっちのことは気にしていない。マウスを乗せると「ん？」とこっちを見る。
+// 懐いた(friendly):
+//   クリックすると跳ねて喜び、少し浮いてこっちに寄ってくる。
+//   撫でる(マウスでなでる / 指でこする)、もう一度押すとメニュー(撫でる・光をあげる・そっとしておく)。
+//   しばらく構わないと、またのんびりに戻る(すねたり弱ったりはしない)。
+// 久しぶり:
+//   懐いたことのある子は、6時間以上あいて来ると、その場で見上げてから小さく跳ねる。
 // しゃべらない。出すのは泡の音(ぽこ、ぷく)だけ。
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,66 +23,82 @@ import {
   growthScale,
   loadMarimo,
   saveMarimo,
+  withBondToday,
   withVisitToday,
 } from "./marimoStore";
 import type { MarimoMood, MarimoSave, MarimoSignal } from "./marimoStore";
 
-// マリモが動ける範囲(画面右下の見えない箱)。この外には出ないので、本文の操作を邪魔しにくい
-const ZONE_W = 200;
-const ZONE_H = 260;
-const BASE_SIZE = 84; // マリモの基本サイズ(px)。成長すると最大 1.3 倍
+// マリモがうろうろできる範囲(親要素の右下の見えない箱)
+const SPOT_W = 170;
+const SPOT_H = 130;
+const BASE_SIZE = 58; // 基本サイズ(px)。懐くほど少しずつ大きくなる(最大1.3倍)
 
-const IDLE_TO_WAITING_MS = 3 * 60 * 1000; // 3分ほっとかれたら床に降りて待つ
-const REUNION_THRESHOLD_MS = 6 * 60 * 60 * 1000; // 6時間以上あいたら「再会」として喜ぶ
-const PET_DISTANCE = 140; // この距離ぶんなでると「撫でられた」になる
+const FRIENDLY_TIMEOUT_MS = 45 * 1000; // 45秒構わないと、のんびりに戻る
+const REUNION_THRESHOLD_MS = 6 * 60 * 60 * 1000; // 6時間以上あいたら「久しぶり」
+const PET_DISTANCE = 120; // この距離ぶんなでると「撫でられた」になる
 const PET_WINDOW_MS = 900;
+
+type Phase = "lazy" | "friendly";
+type Activity = "roll" | "nap" | "bubble" | "gaze";
+
+const ACTIVITIES: Activity[] = ["roll", "nap", "bubble", "gaze"];
+const ACTIVITY_MOOD: Record<Activity, MarimoMood> = {
+  roll: "idle",
+  nap: "sleep",
+  bubble: "gaze",
+  gaze: "gaze",
+};
 
 const PET_SOUNDS = ["ぷく", "ぽこぽこ", "…ぷぅ", "ぷくぷく"];
 const HAPPY_SOUNDS = ["ぽこ！", "ぷくっ！", "ぽこぽこ！"];
 
 type Bubble = { id: number; x: number; delay: number; r: number };
 
+const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+
 export default function Marimo() {
   const [save, setSave] = useState<MarimoSave | null>(null);
-  const [mood, setMood] = useState<MarimoMood>("idle");
+  const [phase, setPhase] = useState<Phase>("lazy");
+  const [activity, setActivity] = useState<Activity>("gaze");
+  const [overlay, setOverlay] = useState<MarimoMood | null>(null); // 一時的な気持ち(喜ぶ・撫でられた等)
+  const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [wanderX, setWanderX] = useState(ZONE_W - BASE_SIZE - 10);
-  const [wanderY, setWanderY] = useState(0);
+  const [driftX, setDriftX] = useState(SPOT_W - BASE_SIZE - 8);
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [sound, setSound] = useState<string | null>(null);
 
-  const moodTimer = useRef<number | null>(null);
+  const overlayTimer = useRef<number | null>(null);
   const soundTimer = useRef<number | null>(null);
   const lastInteraction = useRef<number>(0);
   const bubbleId = useRef(0);
-  const pointer = useRef({ down: false, startX: 0, startY: 0, lastX: 0, lastY: 0, moved: 0 });
+  const pointer = useRef({ down: false, lastX: 0, lastY: 0, moved: 0 });
   const petTrail = useRef({ distance: 0, since: 0, lastPetAt: 0 });
 
   // ---------- 小さな道具 ----------
 
-  const clearMoodTimer = () => {
-    if (moodTimer.current !== null) {
-      window.clearTimeout(moodTimer.current);
-      moodTimer.current = null;
+  const clearOverlayTimer = () => {
+    if (overlayTimer.current !== null) {
+      window.clearTimeout(overlayTimer.current);
+      overlayTimer.current = null;
     }
   };
 
-  // 一定時間だけ別の気持ちになって、そのあと戻る
-  const setMoodFor = useCallback((next: MarimoMood, ms: number, after: MarimoMood = "idle") => {
-    clearMoodTimer();
-    setMood(next);
-    moodTimer.current = window.setTimeout(() => {
-      setMood(after);
-      moodTimer.current = null;
+  // 一定時間だけ別の気持ちになって、そのあと普段の様子に戻る
+  const showFor = useCallback((mood: MarimoMood, ms: number) => {
+    clearOverlayTimer();
+    setOverlay(mood);
+    overlayTimer.current = window.setTimeout(() => {
+      setOverlay(null);
+      overlayTimer.current = null;
     }, ms);
   }, []);
 
   const puff = useCallback((count: number) => {
     const made: Bubble[] = Array.from({ length: count }, (_, i) => ({
       id: ++bubbleId.current,
-      x: Math.random() * 60 - 30,
+      x: Math.random() * 40 - 20,
       delay: i * 120,
-      r: 3 + Math.random() * 5,
+      r: 2.5 + Math.random() * 4,
     }));
     setBubbles((prev) => [...prev, ...made]);
     const ids = new Set(made.map((b) => b.id));
@@ -115,157 +137,154 @@ export default function Marimo() {
       const next = { ...loaded, lastSeen: now };
       saveMarimo(next);
       setSave(next);
-      lastInteraction.current = now;
+      setActivity(pick(ACTIVITIES));
 
-      if (loaded.asleep) {
-        setMood("sleep");
-        return;
-      }
-
-      if (loaded.lastSeen === 0) {
-        // 初対面: ちょっとだけ跳ねてあいさつ
-        setMoodFor("happy", 2000);
-        puff(3);
-        say("ぽこ");
-        return;
-      }
-
-      if (absence >= REUNION_THRESHOLD_MS) {
-        // 久しぶり: 床で待っていた姿から、跳ね上がって喜ぶ
-        setMood("waiting");
-        moodTimer.current = window.setTimeout(() => {
-          const days = absence / (24 * 60 * 60 * 1000);
-          const strength = Math.min(10, 3 + Math.floor(days * 2));
-          setMoodFor("happy", 2400 + strength * 150);
-          puff(strength);
-          say(HAPPY_SOUNDS[Math.floor(Math.random() * HAPPY_SOUNDS.length)]);
-        }, 1300);
+      // 懐いたことのある子だけ、久しぶりに来た人に気づく。
+      // でも寄ってはこない(構うかどうかはユーザーが決める)
+      if (loaded.affection > 0 && absence >= REUNION_THRESHOLD_MS) {
+        setOverlay("waiting");
+        overlayTimer.current = window.setTimeout(() => {
+          showFor("happy", 1600);
+          puff(Math.min(8, 2 + loaded.affection));
+          say("ぽこ");
+        }, 1500);
       }
     }, 0);
 
     return () => {
       window.clearTimeout(startTimer);
-      clearMoodTimer();
+      clearOverlayTimer();
       if (soundTimer.current !== null) window.clearTimeout(soundTimer.current);
     };
-  }, [puff, say, setMoodFor]);
+  }, [puff, say, showFor]);
 
   // ---------- 「最後に一緒にいた時刻」を記録しておく ----------
 
+  const loaded = save !== null;
   useEffect(() => {
-    if (!save) return;
+    if (!loaded) return;
     const stamp = () => updateSave((s) => ({ ...s, lastSeen: Date.now() }));
     const interval = window.setInterval(stamp, 60 * 1000);
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") stamp();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", stamp);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", stamp);
+      stamp(); // ほかのページへ移るとき
     };
-    // save の中身が変わるたびに付け直す必要はないので、読み込み完了だけを見る
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save !== null, updateSave]);
+  }, [loaded, updateSave]);
 
-  // ---------- ゆらゆら漂う / ほっとかれたら床へ ----------
+  // ---------- のんびり中は、気ままにすることを変える ----------
 
   useEffect(() => {
-    const interval = window.setInterval(() => {
-      if (mood === "idle") {
-        if (Date.now() - lastInteraction.current > IDLE_TO_WAITING_MS) {
-          setMood("waiting");
-          return;
-        }
-        setWanderX(Math.round(Math.random() * (ZONE_W - BASE_SIZE * 1.3)));
-        setWanderY(Math.round(Math.random() * 24 - 12));
-      }
-    }, 5000);
-    return () => window.clearInterval(interval);
-  }, [mood]);
+    if (phase !== "lazy") return;
+    let timer = 0;
+    const next = () => {
+      setActivity((prev) => pick(ACTIVITIES.filter((a) => a !== prev)));
+      setDriftX(Math.round(Math.random() * (SPOT_W - BASE_SIZE * 1.3)));
+      timer = window.setTimeout(next, 7000 + Math.random() * 5000);
+    };
+    timer = window.setTimeout(next, 7000 + Math.random() * 5000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
-  // ---------- ほかのページからの合図 ----------
+  // 泡をぷくぷく中は、ときどき泡を出す
+  useEffect(() => {
+    if (phase !== "lazy" || activity !== "bubble") return;
+    const interval = window.setInterval(() => puff(1), 1800);
+    return () => window.clearInterval(interval);
+  }, [phase, activity, puff]);
+
+  // ---------- 懐いたあと、しばらく構わないとのんびりに戻る ----------
+
+  useEffect(() => {
+    if (phase !== "friendly") return;
+    const interval = window.setInterval(() => {
+      if (Date.now() - lastInteraction.current > FRIENDLY_TIMEOUT_MS) {
+        setMenuOpen(false);
+        setPhase("lazy");
+        setActivity("nap");
+      }
+    }, 3000);
+    return () => window.clearInterval(interval);
+  }, [phase]);
+
+  // ---------- ほかの部品からの合図 ----------
 
   useEffect(() => {
     const onSignal = (event: Event) => {
       const signal = (event as CustomEvent<MarimoSignal>).detail;
-      if (mood === "sleep") return; // 寝かせているときは起こさない
       if (signal === "sad") {
-        // 一緒に泣き崩れるのではなく、そっと降りてきて隣にいる
-        setMoodFor("nestle", 25 * 1000);
+        // 一緒に泣き崩れるのではなく、そっと寄ってきて隣にいる
+        touch();
+        setPhase("friendly");
+        showFor("nestle", 25 * 1000);
       } else if (signal === "happy") {
-        setMoodFor("happy", 2200);
-        puff(4);
+        showFor("happy", 2000);
+        puff(3);
       } else {
-        clearMoodTimer();
-        setMood("idle");
+        clearOverlayTimer();
+        setOverlay(null);
       }
     };
     window.addEventListener(MARIMO_SIGNAL_EVENT, onSignal);
     return () => window.removeEventListener(MARIMO_SIGNAL_EVENT, onSignal);
-  }, [mood, puff, setMoodFor]);
+  }, [puff, showFor]);
 
   // ---------- 触れ合い ----------
 
-  const wakeIfNeeded = (): boolean => {
-    // 待っていた・寝ていたところに触れられたら、まず喜ぶ
-    if (mood === "waiting") {
-      setMoodFor("happy", 2400);
-      puff(5);
-      say(HAPPY_SOUNDS[Math.floor(Math.random() * HAPPY_SOUNDS.length)]);
-      return true;
-    }
-    return false;
+  // のんびり中の子に構うと、懐く
+  const befriend = () => {
+    touch();
+    setPhase("friendly");
+    setMenuOpen(false);
+    showFor("happy", 1800);
+    puff(4);
+    say(pick(HAPPY_SOUNDS));
+    updateSave(withBondToday);
   };
 
   const pet = () => {
     const now = Date.now();
     if (now - petTrail.current.lastPetAt < 1200) return;
     petTrail.current.lastPetAt = now;
+    if (phase === "lazy") {
+      befriend();
+      return;
+    }
     touch();
-    if (mood === "sleep") return; // 寝てる子は撫でても起こさない
-    if (wakeIfNeeded()) return;
-    setMoodFor("petted", 2200);
+    showFor("petted", 2200);
     puff(2);
-    say(PET_SOUNDS[Math.floor(Math.random() * PET_SOUNDS.length)]);
+    say(pick(PET_SOUNDS));
     updateSave((s) => ({ ...s, touches: s.touches + 1 }));
   };
 
   const giveLight = () => {
     touch();
     setMenuOpen(false);
-    setMoodFor("lit", 3200);
+    showFor("lit", 3200);
     puff(3);
     say("ぷくぅ…");
     updateSave((s) => ({ ...s, lights: s.lights + 1 }));
   };
 
-  const toggleSleep = () => {
-    touch();
+  const leaveAlone = () => {
     setMenuOpen(false);
-    if (mood === "sleep") {
-      updateSave((s) => ({ ...s, asleep: false }));
-      setMoodFor("happy", 2000);
-      puff(3);
-      say("ぽこ");
-    } else {
-      clearMoodTimer();
-      updateSave((s) => ({ ...s, asleep: true }));
-      setMood("sleep");
+    clearOverlayTimer();
+    setOverlay(null);
+    setPhase("lazy");
+    setActivity("nap");
+  };
+
+  const onPress = () => {
+    if (phase === "lazy") befriend();
+    else {
+      touch();
+      setMenuOpen((open) => !open);
     }
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    pointer.current = {
-      down: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      lastX: e.clientX,
-      lastY: e.clientY,
-      moved: 0,
-    };
+    pointer.current = { down: true, lastX: e.clientX, lastY: e.clientY, moved: 0 };
     petTrail.current.distance = 0;
     petTrail.current.since = Date.now();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -273,14 +292,13 @@ export default function Marimo() {
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const p = pointer.current;
-    const dx = e.clientX - p.lastX;
-    const dy = e.clientY - p.lastY;
+    const step = Math.hypot(e.clientX - p.lastX, e.clientY - p.lastY);
     p.lastX = e.clientX;
     p.lastY = e.clientY;
-    const step = Math.hypot(dx, dy);
     if (p.down) p.moved += step;
 
-    // マウスはホバーしながら動かすだけで、指は押しながらこするとなでたことになる
+    // なでるのは懐いてから。マウスはホバーで動かすだけ、指は押しながらこする
+    if (phase !== "friendly") return;
     if (e.pointerType !== "mouse" && !p.down) return;
     const now = Date.now();
     if (now - petTrail.current.since > PET_WINDOW_MS) {
@@ -301,18 +319,13 @@ export default function Marimo() {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    // ほとんど動いていなければ「クリック / タップ」
-    if (p.moved < 8) {
-      touch();
-      if (!wakeIfNeeded()) setMenuOpen((open) => !open);
-    }
+    if (p.moved < 8) onPress(); // ほとんど動いていなければクリック / タップ
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      touch();
-      if (!wakeIfNeeded()) setMenuOpen((open) => !open);
+      onPress();
     } else if (e.key === "Escape") {
       setMenuOpen(false);
     }
@@ -323,30 +336,27 @@ export default function Marimo() {
   if (!save) return null;
 
   const size = Math.round(BASE_SIZE * growthScale(save));
-  const floorY = ZONE_H - size;
+  const floorY = SPOT_H - size;
 
-  // 気持ち = 高さ
-  const moodY: Record<MarimoMood, number> = {
-    happy: 20,
-    lit: 50,
-    idle: 90 + wanderY,
-    petted: 95,
-    nestle: floorY - 24,
-    waiting: floorY,
-    sleep: floorY,
-  };
-  const x = mood === "sleep" ? ZONE_W - size : Math.min(wanderX, ZONE_W - size);
-  const y = Math.max(0, Math.min(moodY[mood], floorY));
+  // マウスを乗せると「ん？」とこっちを見る
+  const baseMood: MarimoMood =
+    phase === "friendly" ? "idle" : hovered ? "idle" : ACTIVITY_MOOD[activity];
+  const mood = overlay ?? baseMood;
 
-  const label =
-    mood === "sleep"
-      ? "寝ているマリモ。押すとメニューが開きます"
-      : "マリモ。なでると喜びます。押すとメニューが開きます";
+  // 懐くと少し浮いて、内側(左)に寄ってくる
+  const x = phase === "friendly" ? Math.max(0, SPOT_W - size - 60) : Math.min(driftX, SPOT_W - size);
+  const y = mood === "happy" ? floorY - 44 : phase === "friendly" ? floorY - 26 : floorY;
+
+  const stateClass = [
+    styles[`mood_${mood}`],
+    phase === "lazy" ? styles[`act_${activity}`] : styles.friendly,
+    phase === "lazy" && hovered ? styles.noticed : "",
+  ].join(" ");
 
   return (
-    <div className={styles.zone} aria-live="polite">
+    <div className={styles.spot}>
       <div
-        className={`${styles.marimo} ${styles[`mood_${mood}`]}`}
+        className={`${styles.marimo} ${stateClass}`}
         style={{ transform: `translate(${x}px, ${y}px)`, width: size, height: size }}
       >
         {menuOpen ? (
@@ -357,11 +367,8 @@ export default function Marimo() {
             <button type="button" role="menuitem" onClick={giveLight}>
               光をあげる
             </button>
-            <button type="button" role="menuitem" onClick={toggleSleep}>
-              {mood === "sleep" ? "起こす" : "寝かせる"}
-            </button>
-            <button type="button" role="menuitem" className={styles.close} onClick={() => setMenuOpen(false)}>
-              とじる
+            <button type="button" role="menuitem" onClick={leaveAlone}>
+              そっとしておく
             </button>
           </div>
         ) : null}
@@ -387,9 +394,15 @@ export default function Marimo() {
           className={styles.hit}
           role="button"
           tabIndex={0}
-          aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
+          aria-label={
+            phase === "lazy"
+              ? "店の隅でのんびりしているマリモ。押すと懐きます"
+              : "懐いたマリモ。なでると喜びます。押すとメニューが開きます"
+          }
+          aria-haspopup={phase === "friendly" ? "menu" : undefined}
+          aria-expanded={phase === "friendly" ? menuOpen : undefined}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => setHovered(false)}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -399,7 +412,7 @@ export default function Marimo() {
           onKeyDown={onKeyDown}
         >
           <div className={styles.float}>
-            <div className={styles.squash}>
+            <div className={styles.body}>
               <MarimoBody mood={mood} size={size} />
             </div>
           </div>

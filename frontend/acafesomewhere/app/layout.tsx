@@ -1,5 +1,4 @@
 import "./globals.css";
-import Marimo from "../components/Marimo/Marimo";
 
 export const metadata = {
   title: "くまの隠れ家",
@@ -13,11 +12,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ja">
-      <body>
-        {children}
-        {/* どのページにいても、画面の右下にマリモがいる */}
-        <Marimo />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

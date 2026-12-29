@@ -65,7 +65,7 @@ export default function MarimoBody({ mood, size }: MarimoBodyProps) {
         </g>
       ) : null}
 
-      {/* 寝てるときの寝息の泡 */}
+      {/* うとうとしているときの寝息の泡 */}
       {mood === "sleep" ? (
         <g fill="none" stroke="#8CC4D8" strokeWidth="2.5">
           <circle cx="58" cy="-50" r="6" />
@@ -110,6 +110,9 @@ function Eyes({ mood }: { mood: MarimoMood }) {
     case "nestle":
       // 少し伏し目で、静かにそばにいる
       return <DotEyes cy={2} r={4.5} highlightDy={-1.5} color={eyeColor} />;
+    case "gaze":
+      // よそ見。左上(窓のほう)をぼんやり眺めている
+      return <DotEyes cy={-8} dx={-7} r={4.5} highlightDy={-1.5} color={eyeColor} />;
     case "lit":
     case "idle":
     default:
@@ -119,21 +122,23 @@ function Eyes({ mood }: { mood: MarimoMood }) {
 
 function DotEyes({
   cy,
+  dx = 0,
   r = 5.5,
   highlightDy = -1.5,
   color,
 }: {
   cy: number;
+  dx?: number;
   r?: number;
   highlightDy?: number;
   color: string;
 }) {
   return (
     <g>
-      <circle cx="-15" cy={cy} r={r} fill={color} />
-      <circle cx="15" cy={cy} r={r} fill={color} />
-      <circle cx="-13.5" cy={cy + highlightDy} r="1.8" fill="#FFFFFF" />
-      <circle cx="16.5" cy={cy + highlightDy} r="1.8" fill="#FFFFFF" />
+      <circle cx={-15 + dx} cy={cy} r={r} fill={color} />
+      <circle cx={15 + dx} cy={cy} r={r} fill={color} />
+      <circle cx={-13.5 + dx} cy={cy + highlightDy} r="1.8" fill="#FFFFFF" />
+      <circle cx={16.5 + dx} cy={cy + highlightDy} r="1.8" fill="#FFFFFF" />
     </g>
   );
 }
