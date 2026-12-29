@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential \
       libpq-dev \
       curl \
+      fonts-ipaexfont-gothic \
     && rm -rf /var/lib/apt/lists/*
 
 COPY ./docker/requirements.txt /tmp/requirements.txt

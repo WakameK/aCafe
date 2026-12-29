@@ -55,12 +55,21 @@ class ChatLog(models.Model):
 
 
 # ========================================================================
-# 情報提供書のモデル
+# 情報提供書のモデル(下書きの作り方は info_sheet.py、PDFは sheet_pdf.py)
+#   AIが会話から下書きを作り、本人が直して「手形」を押したものだけPDFにできる。
+#   severity はAIには付けさせず、本人が選ぶ。
 # ========================================================================
 class InformationSheet(models.Model):
+    STATUS_DRAFT = "draft"      # 下書き(直しているところ)
+    STATUS_STAMPED = "stamped"  # 本人が確認して、クマが手形を押した
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "draft"),
+        (STATUS_STAMPED, "stamped"),
+    ]
+
     sheet_id = models.AutoField(primary_key=True)                       #自動で1から始まるIDを振る
     user_id = models.ForeignKey(Users, on_delete=models.CASCADE)        #ユーザーID（外部キー）
-    severity = models.IntegerField()                                    #ユーザーの困り度(1~5の整数で大きいほど困っている)
+    severity = models.IntegerField(null=True, blank=True)               #本人が選んだ困り度(1~5で大きいほど困っている。選んでいなければnull)
     worries = models.TextField()                         #ユーザーの悩み
     sleepStatus = models.TextField()                     #ユーザーの睡眠状況
     appetiteStatus = models.TextField()                  #ユーザーの食欲状況
@@ -76,6 +85,26 @@ class InformationSheet(models.Model):
     suicidalIdeation = models.TextField()                #ユーザーの自殺念慮
     questions = models.TextField()                       #ユーザーからの質問
     supportNeeded = models.TextField()                   #ユーザーが次の診察で必要としている支援
+
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    person_name = models.CharField(max_length=40, blank=True, default="")  #PDFに載せる名前(本人が書いたときだけ)
+    # 元の発言 {項目名: [{"id", "date", "text", "hidden"}]}。hidden=True はPDFに載せない
+    quotes = models.JSONField(default=dict, blank=True)
+    # くまの読み取り(AIの解釈) [{"id", "text", "quote_ids", "include"}]。include=True だけPDFに載せる
+    interpretations = models.JSONField(default=list, blank=True)
+    # 店での過ごし方の集計(AIは使わない) {"days", "late_days", "drinks": [...]}
+    activity = models.JSONField(default=dict, blank=True)
+    include_activity = models.BooleanField(default=False)
+    # 死にたい気持ちの欄をPDFに載せるか。null=まだ選んでいない
+    include_suicidal = models.BooleanField(null=True, blank=True)
+    crisis = models.BooleanField(default=False)          #希死念慮がうかがえたか(画面に相談窓口を出すため)
+    made_by = models.CharField(max_length=10, default="ai")  # "ai" / "pickup"(AIにつながらず、発言を拾っただけ)
+    truncated = models.BooleanField(default=False)       #会話が多くて古い分を読み切れなかったか
+    period_from = models.DateField(null=True, blank=True)
+    period_to = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    stamped_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.user_id} - {self.mainComplaint}"
