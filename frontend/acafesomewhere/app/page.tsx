@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Header from "../components/Header/Header";
 import Footer from "../components/Footer/Footer";
+import Marimo from "../components/Marimo/Marimo";
 import styles from "./page.module.css";
 
 export default function Home() {
@@ -54,6 +55,9 @@ export default function Home() {
           <a href="/atelier" className={`${styles.hotspot} ${styles.backDoor}`} aria-label="奥のアトリエへ行く">
             <span>アトリエ</span>
           </a>
+
+          {/* 店の隅でのんびりしているマリモ。クリックすると懐く */}
+          <Marimo />
         </section>
       </main>
       <Footer />
