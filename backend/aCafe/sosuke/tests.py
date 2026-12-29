@@ -1,6 +1,10 @@
 import json
+import os
 
 from django.test import TestCase, override_settings
+
+# テスト中は外の天気APIを呼ばない(天気のテストは WeatherTests でモックする)
+os.environ["SOSUKE_WEATHER_PROVIDER"] = "off"
 
 from .crisis import detect_suicidal_ideation
 from .models import ChatLog
@@ -19,7 +23,7 @@ class CrisisDetectionTests(TestCase):
                 self.assertFalse(detect_suicidal_ideation(text))
 
 
-@override_settings(SOSUKE_AI_PROVIDER="mock")
+@override_settings(SOSUKE_AI_PROVIDER="mock", SOSUKE_REQUIRE_ORDER=False)
 class ChatViewTests(TestCase):
     def post(self, body):
         return self.client.post("/api/sosuke/chat/", data=json.dumps(body), content_type="application/json")
@@ -44,7 +48,8 @@ class ChatViewTests(TestCase):
         self.assertEqual(self.post({"anon_id": "a"}).status_code, 400)
 
 
-@override_settings(SOSUKE_AI_PROVIDER="auto", OLLAMA_HOST="http://127.0.0.1:1", SOSUKE_TIMEOUT=2)
+@override_settings(SOSUKE_AI_PROVIDER="auto", OLLAMA_HOST="http://127.0.0.1:1", SOSUKE_TIMEOUT=2,
+                   SOSUKE_REQUIRE_ORDER=False)
 class AutoFallbackTests(TestCase):
     def test_falls_back_to_mock_when_ollama_is_down(self):
         res = self.client.post(
@@ -120,7 +125,7 @@ class WebSearchTests(TestCase):
         get.assert_not_called()
 
 
-@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="searxng", SOSUKE_MODEL="")
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="searxng", SOSUKE_MODEL="", SOSUKE_REQUIRE_ORDER=False)
 class SosukeSearchFlowTests(TestCase):
     def post(self, message):
         return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": "s", "message": message}),
@@ -323,12 +328,14 @@ class SplitLayersTests(TestCase):
         self.assertEqual((out["reading"], out["reply"]), ("a", "b"))
 
 
-@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5", DEBUG=True)
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5", DEBUG=True,
+                   SOSUKE_REQUIRE_ORDER=False)
 class ScoringTests(TestCase):
     ANON = "scorer001"
 
     def talk(self, message, raw=THREE_LAYERS):
-        with mock.patch.object(sosuke_ai.OllamaClient, "chat", return_value=raw):
+        with mock.patch.object(sosuke_ai.OllamaClient, "chat", return_value=raw), \
+             mock.patch.object(sosuke_ai, "model_system_prompt", return_value="あなたは聡介です。"):
             return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": self.ANON, "message": message}),
                                     content_type="application/json").json()
 
@@ -385,3 +392,245 @@ class ScoringTests(TestCase):
     def test_export_is_closed_in_production(self):
         self.assertEqual(self.client.get("/api/sosuke/turns/export/").status_code, 403)
         self.assertEqual(self.client.get("/api/sosuke/turns/stats/").status_code, 403)
+
+
+# ========================================================================
+# 世界観・時刻・天気(context.py / weather.py)と、system のまとめ方
+# ========================================================================
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
+import requests  # noqa: E402
+
+from . import context as sosuke_context  # noqa: E402
+from . import weather as sosuke_weather  # noqa: E402
+
+
+class TimeContextTests(TestCase):
+    def test_greeting_by_hour(self):
+        jst = timezone(timedelta(hours=9))
+        cases = {7: "おはようございます", 13: "こんにちは", 20: "こんばんは", 2: "こんばんは"}
+        for hour, greeting in cases.items():
+            self.assertEqual(sosuke_context.time_band(datetime(2026, 12, 15, hour, tzinfo=jst))[1], greeting)
+
+    def test_uses_browser_clock(self):
+        utc_now = datetime.now(timezone.utc)
+        local = sosuke_context.local_now(utc_now.isoformat().replace("+00:00", "Z"), 540)
+        self.assertEqual(local.utcoffset(), timedelta(hours=9))
+        self.assertEqual(local.hour, (utc_now + timedelta(hours=9)).hour)
+
+    def test_bad_browser_clock_falls_back(self):
+        far = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+        self.assertIsNotNone(sosuke_context.local_now(far, 540))
+        self.assertIsNotNone(sosuke_context.local_now("nonsense", "x"))
+
+    def test_world_file_only_below_separator(self):
+        world = sosuke_context.load_world()
+        self.assertIn("地下街", world)
+        self.assertNotIn("モデルには渡さない", world)
+
+
+OPEN_METEO = {
+    "current": {"temperature_2m": 8.4, "weather_code": 61, "precipitation": 0.5},
+    "daily": {"temperature_2m_max": [11.2], "temperature_2m_min": [3.9], "precipitation_probability_max": [70]},
+}
+
+
+class WeatherTests(TestCase):
+    def setUp(self):
+        sosuke_weather.reset_cache()
+
+    def tearDown(self):
+        sosuke_weather.reset_cache()
+
+    def test_weather_note(self):
+        with mock.patch.dict(os.environ, {"SOSUKE_WEATHER_PROVIDER": "open-meteo"}), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse(OPEN_METEO)) as get:
+            w = sosuke_weather.current_weather()
+            sosuke_weather.current_weather()  # 2回目は控えを使う
+        self.assertEqual(get.call_count, 1)
+        note = sosuke_weather.weather_note(w)
+        self.assertIn("小雨", note)
+        self.assertIn("8℃", note)
+        self.assertIn("降水確率70%", note)
+
+    def test_failure_means_no_weather(self):
+        with mock.patch.dict(os.environ, {"SOSUKE_WEATHER_PROVIDER": "open-meteo"}), \
+             mock.patch("sosuke.weather.requests.get", side_effect=requests.ConnectionError("down")):
+            self.assertIsNone(sosuke_weather.current_weather())
+        self.assertEqual(sosuke_weather.weather_note(None), "")
+
+    def test_off(self):
+        with mock.patch("sosuke.weather.requests.get") as get:
+            self.assertIsNone(sosuke_weather.current_weather())
+        get.assert_not_called()
+
+    def jma_data(self):
+        """気象庁の forecast/130000.json と同じ形(今日の日付で作る)。"""
+        jst = ZoneInfo("Asia/Tokyo")
+        today = datetime.now(jst).date().isoformat()
+        tomorrow = (datetime.now(jst) + timedelta(days=1)).date().isoformat()
+        return [{
+            "publishingOffice": "気象庁",
+            "timeSeries": [
+                {"timeDefines": [f"{today}T05:00:00+09:00", f"{tomorrow}T00:00:00+09:00"],
+                 "areas": [{"area": {"name": "東京地方", "code": "130010"},
+                            "weathers": ["雨　夜のはじめ頃　くもり", "晴れ"]}]},
+                {"timeDefines": [f"{today}T12:00:00+09:00", f"{today}T18:00:00+09:00",
+                                 f"{tomorrow}T00:00:00+09:00"],
+                 "areas": [{"area": {"name": "東京地方", "code": "130010"}, "pops": ["50", "30", "10"]}]},
+                {"timeDefines": [f"{today}T00:00:00+09:00", f"{today}T09:00:00+09:00"],
+                 "areas": [{"area": {"name": "東京", "code": "44132"}, "temps": ["4", "11"]}]},
+            ],
+        }]
+
+    def test_jma_is_the_default(self):
+        with mock.patch.dict(os.environ, {"SOSUKE_WEATHER_PROVIDER": "jma"}), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse(self.jma_data())) as get:
+            w = sosuke_weather.current_weather()
+        self.assertIn("jma.go.jp", get.call_args.args[0])
+        self.assertEqual((w["weather"], w["max"], w["min"], w["rain_chance"]), ("雨 夜のはじめ頃 くもり", 11, 4, 50))
+        note = sosuke_weather.weather_note(w)
+        self.assertIn("最高11℃・最低4℃・降水確率50%", note)
+
+    def test_jma_format_change_means_no_weather(self):
+        with mock.patch.dict(os.environ, {"SOSUKE_WEATHER_PROVIDER": "jma"}), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse([{"timeSeries": []}])):
+            self.assertIsNone(sosuke_weather.current_weather())
+
+    def test_commercial_mode_never_calls_open_meteo(self):
+        env = {"SOSUKE_WEATHER_PROVIDER": "open-meteo", "SOSUKE_COMMERCIAL": "1"}
+        with mock.patch.dict(os.environ, env), \
+             mock.patch("sosuke.weather.requests.get", return_value=_FakeResponse(self.jma_data())) as get:
+            w = sosuke_weather.current_weather()
+        self.assertIn("jma.go.jp", get.call_args.args[0])
+        self.assertEqual(w["source"], "気象庁")
+
+
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5",
+                   SOSUKE_REQUIRE_ORDER=False)
+class SystemPromptTests(TestCase):
+    def post(self, body):
+        return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": "sys001", **body}),
+                                content_type="application/json")
+
+    def test_persona_world_and_time_go_into_one_system(self):
+        with mock.patch.object(sosuke_ai, "model_system_prompt", return_value="あなたは茅根聡介です。"), \
+             mock.patch.object(sosuke_ai.OllamaClient, "chat", return_value="こんばんは。") as chat:
+            evening = datetime.now(timezone.utc).replace(hour=11, minute=0)  # JST 20時
+            if abs((evening - datetime.now(timezone.utc)).total_seconds()) > 86400:
+                evening = datetime.now(timezone.utc)
+            self.post({"message": "どうも", "client_time": evening.isoformat(), "tz_offset": 540})
+        messages = chat.call_args.args[0]
+        self.assertEqual(sum(m["role"] == "system" for m in messages), 1)
+        system = messages[0]["content"]
+        self.assertTrue(system.startswith("あなたは茅根聡介です。"))
+        self.assertIn("【この店の世界観】", system)
+        self.assertIn("【いまの時刻】", system)
+        self.assertIn("こんばんは", system)
+
+    def test_falls_back_to_simple_persona_when_model_system_is_unreadable(self):
+        with mock.patch.object(sosuke_ai, "model_system_prompt", return_value=""), \
+             mock.patch.object(sosuke_ai.OllamaClient, "chat", return_value="はい。") as chat:
+            self.post({"message": "どうも"})
+        self.assertIn("茅根聡介", chat.call_args.args[0][0]["content"])
+
+    def test_choices_lists(self):
+        data = self.client.get("/api/sosuke/turns/choices/").json()
+        self.assertIn("感情の反射", data["techniques"])
+        self.assertTrue(all(not c.startswith("#") for c in data["intents"]))
+
+
+# ========================================================================
+# まず一杯頼んでから話す(SOSUKE_REQUIRE_ORDER)
+# ========================================================================
+@override_settings(SOSUKE_AI_PROVIDER="mock", SOSUKE_REQUIRE_ORDER=True)
+class OrderRequiredTests(TestCase):
+    ANON = "orderfirst01"
+
+    def chat(self, message):
+        return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": self.ANON, "message": message}),
+                                content_type="application/json")
+
+    def test_cannot_talk_before_ordering(self):
+        res = self.chat("こんにちは")
+        self.assertEqual(res.status_code, 409)
+        self.assertTrue(res.json()["need_order"])
+        self.assertFalse(ChatLog.objects.exists())
+
+    def test_can_talk_after_ordering(self):
+        self.client.post("/api/sosuke/drinks/order/", data=json.dumps({"anon_id": self.ANON, "drink_id": "coffee"}),
+                         content_type="application/json")
+        self.assertEqual(self.chat("こんにちは").status_code, 200)
+
+    def test_crisis_is_heard_even_without_an_order(self):
+        res = self.chat("もう消えたい")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["reply"])
+        self.assertTrue(data["resources"])
+
+
+# ========================================================================
+# 書き出し前の整え方(clean_messages)と、会話のリセット
+# ========================================================================
+from .scoring import clean_messages  # noqa: E402
+
+
+class CleanMessagesTests(TestCase):
+    def test_alternates_and_drops_leading_master_lines(self):
+        messages = [
+            {"role": "system", "content": "人格"},
+            {"role": "assistant", "content": "コーヒーですね。"},
+            {"role": "assistant", "content": "(お冷やを置いた)"},
+            {"role": "user", "content": "こんにちは"},
+            {"role": "assistant", "content": "こんにちは。"},
+            {"role": "assistant", "content": "(豆を挽きはじめた)"},
+            {"role": "user", "content": "疲れた"},
+        ]
+        self.assertEqual(clean_messages(messages), [
+            {"role": "system", "content": "人格"},
+            {"role": "user", "content": "こんにちは"},
+            {"role": "assistant", "content": "こんにちは。\n(豆を挽きはじめた)"},
+            {"role": "user", "content": "疲れた"},
+        ])
+
+    def test_replaces_corrected_replies(self):
+        messages = [{"role": "user", "content": "疲れた"}, {"role": "assistant", "content": "疲れたねぇ。"},
+                    {"role": "user", "content": "うん"}]
+        out = clean_messages(messages, 1, {(1, "疲れたねぇ。"): "疲れた、ですか。"})
+        self.assertEqual(out[1]["content"], "疲れた、ですか。")
+        # ほかの人の直しは使わない
+        self.assertEqual(clean_messages(messages, 2, {(1, "疲れたねぇ。"): "x"})[1]["content"], "疲れたねぇ。")
+
+
+@override_settings(SOSUKE_AI_PROVIDER="ollama", WEB_SEARCH_PROVIDER="off", SOSUKE_MODEL="sosuke-v5", DEBUG=True,
+                   SOSUKE_REQUIRE_ORDER=False)
+class ExportChainTests(TestCase):
+    ANON = "chain001"
+
+    def talk(self, message, raw):
+        with mock.patch.object(sosuke_ai.OllamaClient, "chat", return_value=raw), \
+             mock.patch.object(sosuke_ai, "model_system_prompt", return_value="人格"):
+            return self.client.post("/api/sosuke/chat/", data=json.dumps({"anon_id": self.ANON, "message": message}),
+                                    content_type="application/json").json()["turn"]["turn_id"]
+
+    def test_later_turns_see_the_corrected_reply(self):
+        first = self.talk("疲れた", "疲れたねぇ。")
+        second = self.talk("うん", "そうですか。")
+        for turn_id, body in [(first, {"score": 2, "ideal": "疲れた、ですか。"}), (second, {"score": 5})]:
+            self.client.patch(f"/api/sosuke/turns/{turn_id}/feedback/", data=json.dumps({"anon_id": self.ANON, **body}),
+                              content_type="application/json")
+        rows = [json.loads(l) for l in self.client.get("/api/sosuke/turns/export/?format=sft").content.decode().splitlines()]
+        later = next(r for r in rows if r["turn_id"] == second)
+        contents = [m["content"] for m in later["messages"]]
+        self.assertIn("疲れた、ですか。", contents)
+        self.assertNotIn("疲れたねぇ。", contents)
+
+    def test_reset_forgets_the_context_but_keeps_scores(self):
+        self.talk("疲れた", "疲れたねぇ。")
+        res = self.client.post("/api/sosuke/chat/reset/", data=json.dumps({"anon_id": self.ANON}),
+                               content_type="application/json")
+        self.assertEqual(res.json()["deleted"], 2)
+        self.assertFalse(ChatLog.objects.exists())
+        self.assertEqual(CounterTurn.objects.count(), 1)

@@ -41,6 +41,8 @@ type ChatResponse = {
   served_line?: string;
   // Ollama が答えたときだけ入る(採点用の1往復の記録)
   turn?: Turn;
+  // まだ何も頼んでいないとき(まず一杯頼んでから話す)
+  need_order?: boolean;
 };
 
 // サーバーから来た URL は http(s) のものだけリンクにする
@@ -82,6 +84,23 @@ export default function ChatClient() {
   const push = (role: Message["role"], content: string, sources?: Source[], turn?: Turn) =>
     setMessages((prev) => [...prev, { id: seq.current++, role, content, sources, turn }]);
 
+  // 開発用: マスターが覚えている会話を消して、最初からにする(採点と手元の一杯は残る)
+  const resetChat = async () => {
+    if (sending) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/sosuke/chat/reset/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ anon_id: getAnonId() }),
+      });
+      if (!res.ok) throw new Error();
+      setMessages([{ id: seq.current++, role: "bot", content: "……(マスターが黙々と作業している)" }]);
+      setError(null);
+    } catch {
+      setError("リセットできませんでした。");
+    }
+  };
+
   // 採点を保存したら、その返答の記録を差し替える
   const replaceTurn = (updated: Turn) =>
     setMessages((prev) => prev.map((m) => (m.turn?.turn_id === updated.turn_id ? { ...m, turn: updated } : m)));
@@ -119,6 +138,7 @@ export default function ChatClient() {
     const text = draft.trim();
     if (!text || sending) return;
 
+    const userMessageId = seq.current;
     push("user", text);
     setDraft("");
     setSending(true);
@@ -128,11 +148,25 @@ export default function ChatClient() {
       const res = await fetch(`${API_BASE}/api/sosuke/chat/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ anon_id: getAnonId(), message: text }),
+        body: JSON.stringify({
+          anon_id: getAnonId(),
+          message: text,
+          // 手元の時計(マスターが おはよう/こんにちは/こんばんは を使い分ける)
+          client_time: new Date().toISOString(),
+          tz_offset: -new Date().getTimezoneOffset(),
+        }),
       });
       const data: ChatResponse = await res.json().catch(() => ({}));
 
       showCrisis(data);
+      if (data.need_order) {
+        // 頼む前に話しかけたとき: 発言は取り下げて入力欄に戻し、マスターが一杯をすすめる
+        setMessages((prev) => prev.filter((m) => m.id !== userMessageId));
+        setDraft(text);
+        setOrder(null);
+        push("bot", data.error ?? "まずは一杯どうぞ。");
+        return;
+      }
       if (!res.ok || !data.reply) {
         setError(data.error ?? "マスターに声が届かなかったみたいです。少ししてからもう一度どうぞ。");
         return;
@@ -165,6 +199,9 @@ export default function ChatClient() {
               <input type="checkbox" checked={showDev} onChange={toggleDev} /> 頭の中・採点を表示
             </label>
             <a href={`${API_BASE}/api/sosuke/turns/export/?format=sft`}>学習用に書き出す</a>
+            <button type="button" className={styles.devButton} onClick={resetChat} disabled={sending}>
+              会話をリセット
+            </button>
           </div>
         )}
 
@@ -200,7 +237,17 @@ export default function ChatClient() {
           ))}
           {sending && (
             <div className={`${styles.chatMessage} ${styles.bot}`}>
-              <div className={`${styles.botBubble} ${styles.typing}`}>……</div>
+              <div className={`${styles.botBubble} ${styles.typing}`} role="status">
+                {/* 点が順に浮かぶ「……」。淹れている途中なら、手を動かしながら考えている */}
+                <span className={styles.typingDots} aria-hidden="true">
+                  <span>・</span>
+                  <span>・</span>
+                  <span>・</span>
+                </span>
+                <span className={styles.typingText}>
+                  {order?.status === "brewing" ? "(マスターが手を動かしながら考えている)" : "(マスターが考えている)"}
+                </span>
+              </div>
             </div>
           )}
           <div ref={bottomRef} />
@@ -213,7 +260,7 @@ export default function ChatClient() {
         <form className={styles.chatInputArea} onSubmit={send}>
           <input
             type="text"
-            placeholder="マスターに話しかける..."
+            placeholder={order ? "マスターに話しかける..." : "まずは一杯頼んでから、話しかけてください"}
             value={draft}
             maxLength={2000}
             onChange={(e) => setDraft(e.target.value)}
