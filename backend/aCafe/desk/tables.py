@@ -6,15 +6,19 @@
 - create_table: 話題を付けてテーブルを作る
 - sit: 既にあるテーブルに座る(誰かいれば同じチャット空間に合流する)
 - table_status: テーブルの状態(vacant / occupied)
-- table_to_dict: テーブル一覧用の表示データ。オーナーAIの「雰囲気ひとこと」も含む
+- table_to_dict: テーブル一覧用の表示データ。AIの分析(話題・空気・入りやすさ)も含む
+- refresh_analysis / analyze_room: その分析を裏で作り直す
 - close_empty_tables: 誰もいなくなった(常設でない)テーブルを片付ける
 - release_room_if_empty: 最後の1人が離れたときの後片付け(AIキャラを解放する)
 """
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from sosuke.models import Users
@@ -33,11 +37,22 @@ PRESENCE_TTL = timedelta(seconds=getattr(settings, "DESK_PRESENCE_TTL_SECONDS", 
 # テーブル数の上限(作りっぱなしの荒らし対策)と、話題名の最大文字数
 MAX_TABLES = getattr(settings, "DESK_MAX_TABLES", 50)
 TABLE_NAME_MAX = 30
-# 雰囲気ひとことを作り直す最短間隔(Ollamaを叩きすぎない)
+# AI分析を作り直す最短間隔(Ollamaを叩きすぎない)
 ATMOSPHERE_MIN_INTERVAL = timedelta(seconds=getattr(settings, "DESK_ATMOSPHERE_MIN_SECONDS", 60))
-ATMOSPHERE_TIMEOUT = getattr(settings, "DESK_ATMOSPHERE_TIMEOUT", 8)
+ATMOSPHERE_TIMEOUT = getattr(settings, "DESK_ATMOSPHERE_TIMEOUT", 60)
+# True: 分析を裏のスレッドで行う / False: その場で待つ(テスト用)
+ANALYSIS_IN_BACKGROUND = getattr(settings, "DESK_ANALYSIS_IN_BACKGROUND", True)
+# 分析は1件ずつ順番に行う(キャラの返事を作るOllamaを混雑させない)
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desk-analysis")
 
 QUIET_ATMOSPHERE = "座ったばかりで、まだ静かなテーブルです。"
+# まだ発言がないテーブルの表示(AIは呼ばない)
+QUIET_ANALYSIS = {
+    "talk_summary": "",
+    "atmosphere": QUIET_ATMOSPHERE,
+    "join_level": Room.JOIN_WELCOME,
+    "join_hint": "「こんにちは」",
+}
 
 
 class InvalidTableName(Exception):
@@ -159,39 +174,105 @@ def close_empty_tables():
             table.delete()
 
 
-def refresh_atmosphere(room, now=None):
+# ====================================
+# 座る前の人に見せるAI分析
+# ====================================
+
+def analysis_to_dict(room):
+    """保存済みの分析を、画面に渡す形にする。"""
+    return {
+        "talk_summary": room.talk_summary,
+        "atmosphere": room.atmosphere_summary,
+        "join_level": room.join_level,
+        "join_hint": room.join_hint,
+    }
+
+
+def refresh_analysis(room, now=None):
     """
-    必要なら雰囲気ひとことを作り直して、いまの文を返す。
-    - 前回の生成後に新しい発言がなければ作り直さない
-    - 失敗(Ollama停止など)しても例外は出さず、古い文を返す
+    いま表示できる分析を返す。新しい発言があれば、裏で作り直しを始める。
+    AIの完了は待たないので、一覧の表示は遅くならない(結果は次の取得から反映される)。
     """
     now = now or timezone.now()
     last = Message.objects.filter(room=room).order_by("-created_at").first()
     if last is None:
-        return QUIET_ATMOSPHERE
+        return dict(QUIET_ANALYSIS)
 
-    updated = room.atmosphere_updated_at
-    if updated and (last.created_at <= updated or now - updated < ATMOSPHERE_MIN_INTERVAL):
-        return room.atmosphere_summary
+    has_new_message = room.analyzed_until is None or last.created_at > room.analyzed_until
+    started = room.atmosphere_updated_at
+    interval_passed = started is None or now - started >= ATMOSPHERE_MIN_INTERVAL
+    if has_new_message and interval_passed:
+        # 複数人が同時に一覧を開いても、分析を始めるのは1回だけにする
+        claimed = Room.objects.filter(pk=room.pk, atmosphere_updated_at=started).update(
+            atmosphere_updated_at=now
+        )
+        if claimed:
+            if ANALYSIS_IN_BACKGROUND:
+                _executor.submit(_analyze_in_thread, room.pk)
+            else:
+                analyze_room(room.pk)
+                room.refresh_from_db()
+    return analysis_to_dict(room)
 
-    recent = list(Message.objects.filter(room=room).order_by("-created_at")[:20])
-    recent_text = ai_manager.format_recent_messages(reversed(recent))
+
+def _analyze_in_thread(room_id):
     try:
-        summary = ai_manager.generate_room_atmosphere_summary(
-            room, recent_text, timeout=ATMOSPHERE_TIMEOUT
-        ).strip()
+        analyze_room(room_id)
     except Exception:
-        logger.warning("atmosphere generation failed for room %s", room.pk, exc_info=True)
-        summary = room.atmosphere_summary
-
-    # 失敗時も更新時刻は進めて、Ollamaが落ちている間に毎回待たされないようにする
-    room.atmosphere_summary = summary
-    room.atmosphere_updated_at = now
-    room.save(update_fields=["atmosphere_summary", "atmosphere_updated_at"])
-    return summary
+        logger.exception("room analysis crashed for room %s", room_id)
+    finally:
+        connection.close()  # このスレッドが開いたDB接続を残さない
 
 
-def table_to_dict(table, with_atmosphere=True):
+def analyze_room(room_id):
+    """
+    AIで分析して保存し、座っている人にも同じ内容を送る。
+    失敗(Ollama停止など)したら None を返し、前の分析をそのまま残す。
+    """
+    room = Room.objects.filter(pk=room_id).first()
+    if room is None:
+        return None
+    recent = list(
+        Message.objects.filter(room=room).select_related("user", "character").order_by("-created_at")[:20]
+    )
+    if not recent:
+        return None
+    latest = recent[0].created_at
+    recent.reverse()
+
+    try:
+        result = ai_manager.generate_room_analysis(
+            room,
+            ai_manager.format_anonymous_messages(recent),
+            human_count=live_count(room),
+            quiet_minutes=int((timezone.now() - latest).total_seconds() // 60),
+            hidden_names={m.user.name for m in recent if m.user},
+            timeout=ATMOSPHERE_TIMEOUT,
+        )
+    except Exception:
+        logger.warning("room analysis failed for room %s", room_id, exc_info=True)
+        return None
+
+    room.talk_summary = result["talk_summary"]
+    room.atmosphere_summary = result["atmosphere"]
+    room.join_level = result["join_level"]
+    room.join_hint = result["join_hint"]
+    room.analyzed_until = latest
+    room.save(
+        update_fields=["talk_summary", "atmosphere_summary", "join_level", "join_hint", "analyzed_until"]
+    )
+
+    analysis = analysis_to_dict(room)
+    try:
+        async_to_sync(get_channel_layer().group_send)(
+            f"room_{room_id}", {"type": "chat.atmosphere", "analysis": analysis}
+        )
+    except Exception:
+        logger.warning("could not notify room %s of its analysis", room_id, exc_info=True)
+    return analysis
+
+
+def table_to_dict(table, with_analysis=True):
     status = table_status(table)
     room = table.room
     data = {
@@ -201,10 +282,10 @@ def table_to_dict(table, with_atmosphere=True):
         "status": status,
         "human_count": live_count(room) if room and status != STATUS_VACANT else 0,
         "characters": [],
-        "atmosphere": "",
+        "analysis": None,  # 誰もいないテーブルは分析しない
     }
     if room is not None and status != STATUS_VACANT:
         data["characters"] = [c.name for c in room.active_characters.all()]
-        if with_atmosphere:
-            data["atmosphere"] = refresh_atmosphere(room)
+        if with_analysis:
+            data["analysis"] = refresh_analysis(room)
     return data

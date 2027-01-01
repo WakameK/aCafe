@@ -63,6 +63,53 @@
   color: #6d4c41;
 }
 
+.analysis {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.joinLevel {
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.joinLevel.welcome {
+  background: #dde8cf;
+  color: #3b5323;
+}
+
+.joinLevel.gentle {
+  background: #f6e3b8;
+  color: #5d4317;
+}
+
+.joinLevel.deep {
+  background: #d9dfe8;
+  color: #34435a;
+}
+
+.talk {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.analysisLabel {
+  display: block;
+  font-size: 0.75rem;
+  color: #7a6552;
+}
+
+.analysisNote {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #7a6552;
+}
+
 .table button,
 .newTable button,
 .inputArea button,

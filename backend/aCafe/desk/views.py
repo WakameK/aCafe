@@ -7,12 +7,13 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from sosuke.models import Users
-from . import ai_manager
 from .models import DrinkGift, Message, Room, Table
 from .tables import (
     TABLE_NAME_MAX,
     InvalidTableName,
     TableLimitError,
+    analysis_to_dict,
+    analyze_room,
     close_empty_tables,
     create_table,
     get_or_create_guest,
@@ -28,7 +29,7 @@ def _room_to_dict(room):
         "name": room.name,
         "topic": room.topic,
         "mode": room.mode,
-        "atmosphere_summary": room.atmosphere_summary,
+        "analysis": analysis_to_dict(room),
         "active_characters": [c.name for c in room.active_characters.all()],
     }
 
@@ -52,26 +53,15 @@ def rooms(request):
 @csrf_exempt
 @require_http_methods(["POST"])
 def regenerate_atmosphere(request, room_id):
-    try:
-        room = Room.objects.get(pk=room_id)
-    except Room.DoesNotExist:
+    """分析をいますぐ作り直す(動作確認用)。AIの完了を待って結果を返す。"""
+    if not Room.objects.filter(pk=room_id).exists():
         return JsonResponse({"error": "room not found"}, status=404)
-
-    recent = Message.objects.filter(room_id=room_id).order_by("-created_at")[:20]
-    recent_text = ai_manager.format_recent_messages(reversed(list(recent)))
-    summary = ai_manager.generate_room_atmosphere_summary(room, recent_text)
-
-    room.atmosphere_summary = summary
-    from django.utils import timezone
-    room.atmosphere_updated_at = timezone.now()
-    room.save(update_fields=["atmosphere_summary", "atmosphere_updated_at"])
-
-    channel_layer = get_channel_layer()
-    async_to_sync(channel_layer.group_send)(
-        f"room_{room_id}",
-        {"type": "chat.atmosphere", "summary": summary},
-    )
-    return JsonResponse({"summary": summary})
+    if not Message.objects.filter(room_id=room_id).exists():
+        return JsonResponse({"error": "no messages yet"}, status=400)
+    analysis = analyze_room(room_id)
+    if analysis is None:
+        return JsonResponse({"error": "analysis failed"}, status=502)
+    return JsonResponse({"analysis": analysis})
 
 
 @csrf_exempt
@@ -120,7 +110,7 @@ def send_gift(request, room_id):
 
 def _session_payload(table, room, user, anon_id):
     return {
-        "table": table_to_dict(table, with_atmosphere=False),
+        "table": table_to_dict(table, with_analysis=False),
         "room_id": room.id,
         "ws_path": f"/ws/rooms/{room.id}/?anon_id={anon_id}",
         "user": {"id": user.user_id, "name": user.name},
@@ -143,7 +133,7 @@ def _read_anon_id(request):
 @require_http_methods(["GET", "POST"])
 def tables(request):
     """
-    GET: テーブル一覧。誰かいるか・どんな雰囲気かを、座る前に確認できる。
+    GET: テーブル一覧。誰かいるか・何を話していて入りやすそうかを、座る前に確認できる。
     POST: 話題を付けてテーブルを作り、そのまま座る。
     """
     if request.method == "GET":

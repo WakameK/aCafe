@@ -13,6 +13,16 @@ type TableStatus = "vacant" | "occupied";
 
 const TABLE_NAME_MAX = 30;
 
+// welcome: 気軽に入れそう / gentle: そっと入れそう / deep: じっくり話し中 / 空文字: まだ分析していない
+type JoinLevel = "welcome" | "gentle" | "deep";
+
+type Analysis = {
+  talk_summary: string;
+  atmosphere: string;
+  join_level: JoinLevel | "";
+  join_hint: string;
+};
+
 type Table = {
   id: number;
   name: string;
@@ -20,7 +30,7 @@ type Table = {
   status: TableStatus;
   human_count: number;
   characters: string[];
-  atmosphere: string;
+  analysis: Analysis | null;
 };
 
 type SitResponse = {
@@ -39,12 +49,18 @@ type NewChatLine = ChatLine extends infer L ? (L extends ChatLine ? Omit<L, "id"
 type ServerEvent =
   | { type: "chat.message"; sender_type: "human" | "ai"; sender_name: string; message: string; message_id?: number }
   | { type: "chat.presence"; event: "join" | "leave" | "ai_join"; user: string }
-  | { type: "chat.atmosphere"; summary: string }
+  | { type: "chat.atmosphere"; analysis: Analysis }
   | { type: "chat.gift" };
 
 const STATUS_LABEL: Record<TableStatus, string> = {
   vacant: "誰もいません",
   occupied: "誰かいます",
+};
+
+const JOIN_LABEL: Record<JoinLevel, string> = {
+  welcome: "気軽に入れそう",
+  gentle: "そっと入れそう",
+  deep: "じっくり話し中",
 };
 
 function getAnonId(): string {
@@ -64,6 +80,32 @@ function presenceText(event: "join" | "leave" | "ai_join", user: string): string
   return `${user} がテーブルにつきました`;
 }
 
+// 座る前に見える、AIによるテーブルの様子
+function TableAnalysis({ analysis }: { analysis: Analysis }) {
+  if (!analysis.join_level) {
+    return <p className={styles.atmosphere}>まだ、テーブルの様子は分かっていません。</p>;
+  }
+  return (
+    <div className={styles.analysis}>
+      <span className={`${styles.joinLevel} ${styles[analysis.join_level]}`}>{JOIN_LABEL[analysis.join_level]}</span>
+      {analysis.talk_summary ? (
+        <p className={styles.talk}>
+          <span className={styles.analysisLabel}>いまの話題</span>
+          {analysis.talk_summary}
+        </p>
+      ) : null}
+      <p className={styles.atmosphere}>{analysis.atmosphere}</p>
+      {analysis.join_hint ? (
+        <p className={styles.talk}>
+          <span className={styles.analysisLabel}>最初のひとこと</span>
+          {analysis.join_hint}
+        </p>
+      ) : null}
+      {analysis.talk_summary ? <p className={styles.analysisNote}>AIが会話から推測した様子です</p> : null}
+    </div>
+  );
+}
+
 export default function DeskClient() {
   const [tables, setTables] = useState<Table[]>([]);
   const [floorCount, setFloorCount] = useState(0);
@@ -71,7 +113,7 @@ export default function DeskClient() {
   const [tableError, setTableError] = useState<string | null>(null);
   const [sitting, setSitting] = useState<SitResponse | null>(null);
   const [lines, setLines] = useState<ChatLine[]>([]);
-  const [atmosphere, setAtmosphere] = useState("");
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -135,7 +177,7 @@ export default function DeskClient() {
         } else if (data.type === "chat.presence") {
           pushLine({ kind: "notice", text: presenceText(data.event, data.user) });
         } else if (data.type === "chat.atmosphere") {
-          setAtmosphere(data.summary);
+          setAnalysis(data.analysis);
         }
       };
 
@@ -166,7 +208,7 @@ export default function DeskClient() {
       if (!res.ok) throw new Error(String(res.status));
       const session: SitResponse = await res.json();
       setLines([]);
-      setAtmosphere(tables.find((t) => t.id === session.table.id)?.atmosphere ?? "");
+      setAnalysis(tables.find((t) => t.id === session.table.id)?.analysis ?? null);
       setSitting(session);
       connect(session);
     } catch {
@@ -214,7 +256,13 @@ export default function DeskClient() {
         <div className={styles.roomHeader}>
           <div>
             <h3>{sitting.table.name}</h3>
-            {atmosphere ? <p className={styles.atmosphere}>{atmosphere}</p> : null}
+            {analysis?.join_level ? (
+              <p className={styles.atmosphere}>
+                席を探している人には、こう見えています:{" "}
+                {analysis.talk_summary ? `${analysis.talk_summary} / ` : ""}
+                {analysis.atmosphere}
+              </p>
+            ) : null}
           </div>
           <button type="button" className={styles.leaveButton} onClick={leave}>
             テーブルを離れる
@@ -277,7 +325,7 @@ export default function DeskClient() {
                 {table.characters.length > 0 ? `・${table.characters.join("、")} が同席` : ""}
               </p>
             ) : null}
-            {table.atmosphere ? <p className={styles.atmosphere}>{table.atmosphere}</p> : null}
+            {table.analysis ? <TableAnalysis analysis={table.analysis} /> : null}
             <button type="button" onClick={() => sit(table)}>
               {table.human_count > 0 ? "同じテーブルにつく" : "座る"}
             </button>
