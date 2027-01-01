@@ -111,7 +111,7 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"type": "chat.gift", "gift": event["gift"]})
 
     async def chat_atmosphere(self, event):
-        await self.send_json({"type": "chat.atmosphere", "summary": event["summary"]})
+        await self.send_json({"type": "chat.atmosphere", "analysis": event["analysis"]})
 
     # --- AI入室のスケジューリング ---
 

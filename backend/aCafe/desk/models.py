@@ -20,9 +20,28 @@ class Room(models.Model):
     topic = models.CharField(max_length=200, blank=True, default="")  # 部屋のテーマ(任意)
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_TALK)
 
-    # オーナーAI(sosuke)が作る「この部屋はこんな空気です」の要約。定期的/入室時に再生成する。
+    JOIN_WELCOME = "welcome"  # 気軽に入れそう
+    JOIN_GENTLE = "gentle"    # 様子を見ながら、そっと入れそう
+    JOIN_DEEP = "deep"        # じっくり話している最中
+    JOIN_CHOICES = [
+        (JOIN_WELCOME, "welcome"),
+        (JOIN_GENTLE, "gentle"),
+        (JOIN_DEEP, "deep"),
+    ]
+
+    # --- 座る前の人に見せるAI分析(tables.py の refresh_analysis が作る) ---
+    # いま話していること。例: "仕事の疲れと休み方について"
+    talk_summary = models.CharField(max_length=100, blank=True, default="")
+    # どんな空気か。例: "ひとりの方が、誰かを待っているみたいです。"
     atmosphere_summary = models.TextField(blank=True, default="")
+    # 新しい人の入りやすさ。空文字は「まだ分析していない」
+    join_level = models.CharField(max_length=10, choices=JOIN_CHOICES, blank=True, default="")
+    # 入るときの最初のひとことの例
+    join_hint = models.CharField(max_length=100, blank=True, default="")
+    # 最後に分析を始めた時刻(失敗も含む。AIを呼びすぎないための間隔に使う)
     atmosphere_updated_at = models.DateTimeField(null=True, blank=True)
+    # どの発言まで分析に反映したか(成功したときだけ進む)
+    analyzed_until = models.DateTimeField(null=True, blank=True)
 
     # 現在この部屋にいるAIキャラ(複数可)
     active_characters = models.ManyToManyField(characters, blank=True, related_name="rooms")

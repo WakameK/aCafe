@@ -8,11 +8,19 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from sosuke.models import characters
+from . import ai_manager
 from . import tables as table_logic
 from .models import Message, Presence, Room, Table
 from .routing import websocket_urlpatterns
 
 IN_MEMORY_LAYER = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+
+ANALYSIS = {
+    "talk_summary": "雨の日の過ごし方",
+    "atmosphere": "のんびり、誰かを待っているみたいです。",
+    "join_level": "welcome",
+    "join_hint": "「雨の日って何してます?」",
+}
 
 
 def occupy(room, n=1, age=timedelta(0)):
@@ -30,8 +38,13 @@ def make_character(name="りん"):
     )
 
 
+@override_settings(CHANNEL_LAYERS=IN_MEMORY_LAYER)
 class TableApiTests(TestCase):
     def setUp(self):
+        # テストではAI分析をその場で実行する
+        patcher = mock.patch.object(table_logic, "ANALYSIS_IN_BACKGROUND", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         Table.objects.all().delete()
         self.table = Table.objects.create(name="ゆるく雑談", is_permanent=True)
 
@@ -55,7 +68,7 @@ class TableApiTests(TestCase):
         t = self.table_data()
         self.assertEqual(t["status"], "vacant")
         self.assertEqual(t["human_count"], 0)
-        self.assertEqual(t["atmosphere"], "")
+        self.assertIsNone(t["analysis"])
         self.assertTrue(t["is_permanent"])
 
     def test_sit_creates_room_and_reserves_table(self):
@@ -144,38 +157,78 @@ class TableApiTests(TestCase):
         floor = self.client.get("/api/desk/tables/").json()["floor"]
         self.assertEqual(floor["human_count"], 5)
 
-    def test_occupied_table_shows_characters_and_atmosphere(self):
+    def say(self, room, text, anon_id="u1"):
+        user = table_logic.get_or_create_guest(anon_id)
+        return Message.objects.create(room=room, user=user, content=text)
+
+    def test_occupied_table_shows_characters_and_analysis(self):
         room = table_logic.sit(self.table.id)
         occupy(room, 1)
         room.active_characters.add(make_character("りん"))
-        user = table_logic.get_or_create_guest("u1")
-        Message.objects.create(room=room, user=user, content="今日は雨だね")
+        self.say(room, "今日は雨だね")
 
-        with mock.patch(
-            "desk.ai_manager.generate_room_atmosphere_summary", return_value="雨の話でのんびり。"
-        ) as gen:
+        with mock.patch("desk.ai_manager.generate_room_analysis", return_value=ANALYSIS) as gen:
             t = self.table_data()
-            self.assertEqual(t["atmosphere"], "雨の話でのんびり。")
+            self.assertEqual(t["analysis"], ANALYSIS)
             self.assertEqual(t["characters"], ["りん"])
             self.assertEqual(t["human_count"], 1)
             # 新しい発言がなければ作り直さない
             self.list_tables()
             self.assertEqual(gen.call_count, 1)
 
-    def test_atmosphere_failure_does_not_break_listing(self):
+    def test_new_message_is_analyzed_after_interval(self):
         room = table_logic.sit(self.table.id)
-        user = table_logic.get_or_create_guest("u1")
-        Message.objects.create(room=room, user=user, content="こんにちは")
-        with mock.patch(
-            "desk.ai_manager.generate_room_atmosphere_summary", side_effect=RuntimeError("ollama down")
-        ):
+        self.say(room, "1つめ")
+        with mock.patch("desk.ai_manager.generate_room_analysis", return_value=ANALYSIS) as gen:
+            self.list_tables()
+            self.say(room, "2つめ")
+            self.list_tables()
+            self.assertEqual(gen.call_count, 1)  # まだ間隔が空いていない
+            Room.objects.filter(pk=room.pk).update(
+                atmosphere_updated_at=timezone.now() - table_logic.ATMOSPHERE_MIN_INTERVAL
+            )
+            self.list_tables()
+            self.assertEqual(gen.call_count, 2)
+
+    def test_analysis_failure_keeps_listing_and_retries_later(self):
+        room = table_logic.sit(self.table.id)
+        self.say(room, "こんにちは")
+        with mock.patch("desk.ai_manager.generate_room_analysis", side_effect=RuntimeError("ollama down")):
             t = self.table_data()
         self.assertEqual(t["status"], "occupied")
-        self.assertEqual(t["atmosphere"], "")
+        self.assertEqual(t["analysis"]["join_level"], "")
+        # 新しい発言がなくても、間隔が空けばもう一度試す
+        Room.objects.filter(pk=room.pk).update(
+            atmosphere_updated_at=timezone.now() - table_logic.ATMOSPHERE_MIN_INTERVAL
+        )
+        with mock.patch("desk.ai_manager.generate_room_analysis", return_value=ANALYSIS):
+            self.assertEqual(self.table_data()["analysis"], ANALYSIS)
 
-    def test_quiet_atmosphere_when_no_messages(self):
+    def test_quiet_analysis_when_no_messages(self):
         self.sit("u1")
-        self.assertEqual(self.table_data()["atmosphere"], table_logic.QUIET_ATMOSPHERE)
+        with mock.patch("desk.ai_manager.generate_room_analysis") as gen:
+            self.assertEqual(self.table_data()["analysis"], table_logic.QUIET_ANALYSIS)
+        gen.assert_not_called()
+
+    def test_background_mode_does_not_wait_for_ai(self):
+        room = table_logic.sit(self.table.id)
+        self.say(room, "こんにちは")
+        with mock.patch.object(table_logic, "ANALYSIS_IN_BACKGROUND", True), mock.patch.object(
+            table_logic, "_executor"
+        ) as executor:
+            self.assertEqual(self.table_data()["analysis"]["join_level"], "")
+            self.list_tables()
+        executor.submit.assert_called_once()
+
+    def test_regenerate_endpoint(self):
+        room = table_logic.sit(self.table.id)
+        path = f"/api/desk/rooms/{room.id}/atmosphere/"
+        self.assertEqual(self.post(path).status_code, 400)
+        self.say(room, "こんにちは")
+        with mock.patch("desk.ai_manager.generate_room_analysis", return_value=ANALYSIS):
+            self.assertEqual(self.post(path).json(), {"analysis": ANALYSIS})
+        with mock.patch("desk.ai_manager.generate_room_analysis", side_effect=ValueError):
+            self.assertEqual(self.post(path).status_code, 502)
 
     def test_stale_ghost_presence_does_not_keep_table_occupied(self):
         room = table_logic.sit(self.table.id)
@@ -211,6 +264,45 @@ class TableApiTests(TestCase):
         table_logic.purge_stale_presences()
         self.assertFalse(room.active_characters.exists())
         self.assertEqual(Presence.objects.count(), 0)
+
+
+class RoomAnalysisTests(TestCase):
+    """AIの応答をそのまま信用せず、画面に出せる形に整えているか。"""
+
+    def analyze(self, hidden_names=(), **response):
+        raw = json.dumps({**ANALYSIS, **response}, ensure_ascii=False)
+        with mock.patch.object(ai_manager.OllamaClient, "chat", return_value=raw):
+            return ai_manager.generate_room_analysis(
+                Room(name="ひとりごと"), "お客さん1: やあ", 1, 0, hidden_names=hidden_names
+            )
+
+    def test_valid_response(self):
+        self.assertEqual(self.analyze(), ANALYSIS)
+
+    def test_unknown_level_becomes_gentle(self):
+        self.assertEqual(self.analyze(join_level="入るな")["join_level"], "gentle")
+
+    def test_long_text_is_cut(self):
+        self.assertEqual(len(self.analyze(talk_summary="あ" * 300)["talk_summary"]), 40)
+
+    def test_names_and_direct_words_are_hidden(self):
+        result = self.analyze(
+            hidden_names={"山田"}, talk_summary="死にたい気持ちについて", atmosphere="山田が話しています。"
+        )
+        self.assertEqual(result["talk_summary"], ai_manager.SENSITIVE_FALLBACK["talk_summary"])
+        self.assertEqual(result["atmosphere"], "お客さんが話しています。")
+
+    def test_broken_response_is_an_error(self):
+        with mock.patch.object(ai_manager.OllamaClient, "chat", return_value="すみません"):
+            with self.assertRaises(ValueError):
+                ai_manager.generate_room_analysis(Room(name="雑談"), "お客さん1: やあ", 1, 0)
+
+    def test_human_names_are_not_sent_to_ai(self):
+        room = Room.objects.create(name="雑談")
+        user = table_logic.get_or_create_guest("abcdef")
+        Message.objects.create(room=room, user=user, content="やあ")
+        text = ai_manager.format_anonymous_messages(room.messages.all())
+        self.assertEqual(text, "お客さん1: やあ")
 
 
 @override_settings(CHANNEL_LAYERS=IN_MEMORY_LAYER, DESK_LONELY_JOIN_SECONDS=(0.05, 0.05))

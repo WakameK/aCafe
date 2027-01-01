@@ -6,9 +6,8 @@
 ## 体験の流れ
 
 1. **店内を見る** `GET /api/desk/tables/`
-   - テーブルごとに話題(name)、「誰かいます/誰もいません」、人数、同席しているキャラ、雰囲気ひとことを返す。
+   - テーブルごとに話題(name)、「誰かいます/誰もいません」、人数、同席しているキャラ、AI分析(話題・空気・入りやすさ)を返す。
    - `floor.human_count` に店内全体の人数が入る。
-   - 雰囲気ひとこと = オーナーAI(`generate_room_atmosphere_summary`)が直近の会話から作る1〜2文。会話内容は伝えず、空気感だけ伝える。
 2. **座る** `POST /api/desk/tables/<id>/sit/` body: `{"anon_id": "..."}`
    - 誰かいれば同じ `Room` に合流(何人でも)。誰もいなければ新しい `Room` を作る。
 3. **話題でテーブルを作る** `POST /api/desk/tables/` body: `{"anon_id": "...", "name": "最近読んだ本"}`
@@ -56,19 +55,34 @@ redis-py 8系は `socket_timeout` の既定が5秒になった。channels_redis 
 誰も発言しない間に `Timeout reading from redis` でconsumerが落ち、接続が切れる。
 `CHANNEL_LAYERS` の hosts で `socket_timeout: 30` を明示して回避している。
 
-## 雰囲気ひとことの生成ルール
+## AI分析(座る前に見える「話題」と「入りやすさ」)
 
-- 発言がまだ無いテーブル: 固定文「座ったばかりで、まだ静かなテーブルです。」(AIを呼ばない)。
-- 前回の生成後に新しい発言があり、かつ最短間隔(`DESK_ATMOSPHERE_MIN_SECONDS`, 既定60秒)が過ぎていれば作り直す。
-- Ollama が落ちていても一覧は返す(タイムアウト `DESK_ATMOSPHERE_TIMEOUT` 既定8秒、失敗時は古い文を使い、更新時刻は進めて連続待ちを避ける)。
+`GET /api/desk/tables/` の各テーブルに `analysis` が付く(誰もいないテーブルは `null`)。
+
+| 項目 | 内容 |
+|---|---|
+| `talk_summary` | いま話していること。悩みの種類が分かる程度 |
+| `atmosphere` | どんな空気か、加わる余地がありそうか |
+| `join_level` | `welcome` 気軽に入れそう / `gentle` そっと入れそう / `deep` じっくり話し中 / 空文字 = まだ分析していない |
+| `join_hint` | 最初のひとことの例 |
+
+- 「入りにくい」という段階は作らない(疎外感を与えないため)。
+- 発言がまだ無いテーブルは固定文(AIを呼ばない)。
+- 一覧の取得時に、新しい発言があり最短間隔(`DESK_ATMOSPHERE_MIN_SECONDS`, 既定60秒)が過ぎていれば、裏で1件ずつ作り直す。
+  一覧はAIを待たずに前回の分析を返す。失敗時も前回の分析を残し、間隔を空けて再試行する(タイムアウト `DESK_ATMOSPHERE_TIMEOUT` 既定60秒)。
+- 一覧は誰でも見られるため、人間の名前はAIに渡さない。出力に名前が残れば置き換え、自傷・死に関わる直接的な言葉があれば固定文にする。
+  発言中の固有名詞を書かないことはプロンプトでの指示だけなので、完全には防げない。
+- 座っている人にも同じ分析を `chat.atmosphere` で送り、外からどう見えているかを画面に出す。
 
 ## ファイル
 
 - `models.py`: `Table`、`Presence`(在席)、`Room`、`Message`
-- `tables.py`: テーブルの作成・座る・状態・在席の管理・片付け・雰囲気ひとこと
+- `tables.py`: テーブルの作成・座る・状態・在席の管理・片付け・AI分析の更新
 - `views.py` / `urls.py`: テーブルAPI
 - `consumers.py`: WebSocket(一人のときのキャラ入室、AI失敗時も接続を保つ、ping)
 - `migrations/0007_seat_to_table.py`: 定員つきの座席をテーブルに置き換え、常設テーブルを投入
+- `migrations/0008_room_analysis.py`: AI分析の保存先を追加
+- `ai_manager.py`: Ollamaの呼び出し、分析のプロンプト
 - フロント: `frontend/acafesomewhere/app/desk/`
 
 ## 今後の課題
